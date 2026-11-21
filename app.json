@@ -2,7 +2,7 @@
   "expo": {
     "name": "happylokam partner",
     "slug": "happylokam-partner",
-    "version": "1.0.40",
+    "version": "1.0.41",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.happylokam.partner",
-      "buildNumber": "40",
+      "buildNumber": "41",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "happylokam partner needs your location to set accurate venue coordinates for customers.",
@@ -31,7 +31,7 @@
         "backgroundColor": "#0052FF"
       },
       "package": "com.happylokam.partner",
-      "versionCode": 40,
+      "versionCode": 41,
       "navigationBar": {
         "backgroundColor": "#0d1117",
         "barStyle": "light-content"
