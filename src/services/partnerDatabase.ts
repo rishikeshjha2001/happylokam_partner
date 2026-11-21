@@ -43,6 +43,7 @@ export interface PartnerAddOnService {
 }
 
 export interface VenueAmenitiesPolicy {
+  categoryType?: string;
   parkingType?: string; // 'Valet & Dedicated Parking' | 'Dedicated Parking Lot' | 'Street Parking' | 'No Parking'
   parkingCapacityCars?: number;
   parkingCapacityBikes?: number;
@@ -60,6 +61,43 @@ export interface VenueAmenitiesPolicy {
   stageLightingIncluded?: boolean;
   firecrackersAllowed?: boolean;
   cctvSecurity?: boolean;
+  // Category-specific policies
+  cuisines?: string[];
+  setupTypes?: string[];
+  minDiningGuests?: number;
+  inclusionsCatering?: string[];
+  deliverablesPhoto?: {
+    albumPages?: number;
+    has4kTeaser?: boolean;
+    hasFullFilm?: boolean;
+    hasDrone?: boolean;
+    hasCandid?: boolean;
+    hasRawFiles?: boolean;
+  };
+  teamSizePhoto?: string;
+  deliveryWeeksPhoto?: number;
+  soundSetupTier?: string;
+  eventHoursDJ?: number;
+  djInclusions?: string[];
+  specialFxRates?: {
+    coldPyroPrice?: number;
+    dryIcePrice?: number;
+    ledFloorPrice?: number;
+    dholTeamPrice?: number;
+  };
+  floralType?: string;
+  stageDimensions?: string;
+  hasCustomNeonSign?: boolean;
+  customNeonText?: string;
+  decorInclusions?: string[];
+  makeupTechnique?: string;
+  isDoorstepAvailable?: boolean;
+  familyMakeupRatePerPerson?: number;
+  makeupInclusions?: string[];
+  supportedCeremonies?: string[];
+  hawanSamagriIncluded?: boolean;
+  hawanSamagriPrice?: number;
+  languagesTradition?: string;
 }
 
 export interface CelebrationPriceOverride {
