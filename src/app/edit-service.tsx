@@ -266,7 +266,7 @@ export default function EditServiceScreen() {
                   populateForm(bFound);
                 }
               }
-            } catch (netErr) {}
+            } catch (netErr) { }
           }
         }
       } finally {

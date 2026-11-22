@@ -282,7 +282,7 @@ class PartnerDatabase {
     // Realtime dual-sync to user app shared storage key
     try {
       await AsyncStorage.setItem('@happylokam_partner_bookings_v2', serialized);
-    } catch {}
+    } catch { }
   }
 
   async getBookings(): Promise<PartnerBooking[]> {
@@ -489,7 +489,7 @@ class PartnerDatabase {
   async setBiometricEnabled(enabled: boolean): Promise<void> {
     try {
       await AsyncStorage.setItem('@happylokam_partner_biometric_enabled', enabled ? 'true' : 'false');
-    } catch {}
+    } catch { }
   }
 }
 

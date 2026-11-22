@@ -457,7 +457,7 @@ export default function AddServiceScreen() {
             setCity(addr.city);
           }
         }
-      } catch (revErr) {}
+      } catch (revErr) { }
       setAlertConfig({
         visible: true,
         type: 'success',
@@ -847,13 +847,13 @@ export default function AddServiceScreen() {
           style={styles.input}
           placeholder={
             catType === 'VENUE' ? 'e.g. Royal Rajwada Palace & Banquet' :
-            catType === 'CATERING' ? 'e.g. Shahi Dawat Royal Gourmet Catering' :
-            catType === 'PHOTOGRAPHY' ? 'e.g. Studio Memories 4K Wedding Cinema' :
-            catType === 'DJ_MUSIC' ? 'e.g. DJ Rock High-Bass Sounds & Cold Pyro' :
-            catType === 'DECORATION' ? 'e.g. Dream Floral Mandap & Luxury Decor' :
-            catType === 'MAKEUP' ? 'e.g. Glamour Studio HD Bridal Makeover' :
-            catType === 'PRIEST_PANDIT' ? 'e.g. Acharya Vedik Purohit & Vivah Sanskar' :
-            'e.g. Elite Celebration Service'
+              catType === 'CATERING' ? 'e.g. Shahi Dawat Royal Gourmet Catering' :
+                catType === 'PHOTOGRAPHY' ? 'e.g. Studio Memories 4K Wedding Cinema' :
+                  catType === 'DJ_MUSIC' ? 'e.g. DJ Rock High-Bass Sounds & Cold Pyro' :
+                    catType === 'DECORATION' ? 'e.g. Dream Floral Mandap & Luxury Decor' :
+                      catType === 'MAKEUP' ? 'e.g. Glamour Studio HD Bridal Makeover' :
+                        catType === 'PRIEST_PANDIT' ? 'e.g. Acharya Vedik Purohit & Vivah Sanskar' :
+                          'e.g. Elite Celebration Service'
           }
           placeholderTextColor="#64748b"
           value={name}
@@ -865,13 +865,13 @@ export default function AddServiceScreen() {
           style={styles.input}
           placeholder={
             catType === 'VENUE' ? 'e.g. Grand AC Indoor Hall + Open Lawn' :
-            catType === 'CATERING' ? 'e.g. Multi-Cuisine Royal Buffet & Live Counters' :
-            catType === 'PHOTOGRAPHY' ? 'e.g. Cinematic Wedding Teaser & Drone 4K' :
-            catType === 'DJ_MUSIC' ? 'e.g. Line-Array Truss + Cold Pyro Sparklers' :
-            catType === 'DECORATION' ? 'e.g. Fresh Exotic Flowers & Stage Truss' :
-            catType === 'MAKEUP' ? 'e.g. Airbrush & HD Bridal with Family Makeup' :
-            catType === 'PRIEST_PANDIT' ? 'e.g. Complete Vedic Vivah Sanskar & Hawan' :
-            'e.g. Custom Celebration Expertise'
+              catType === 'CATERING' ? 'e.g. Multi-Cuisine Royal Buffet & Live Counters' :
+                catType === 'PHOTOGRAPHY' ? 'e.g. Cinematic Wedding Teaser & Drone 4K' :
+                  catType === 'DJ_MUSIC' ? 'e.g. Line-Array Truss + Cold Pyro Sparklers' :
+                    catType === 'DECORATION' ? 'e.g. Fresh Exotic Flowers & Stage Truss' :
+                      catType === 'MAKEUP' ? 'e.g. Airbrush & HD Bridal with Family Makeup' :
+                        catType === 'PRIEST_PANDIT' ? 'e.g. Complete Vedic Vivah Sanskar & Hawan' :
+                          'e.g. Custom Celebration Expertise'
           }
           placeholderTextColor="#64748b"
           value={subCategory}
