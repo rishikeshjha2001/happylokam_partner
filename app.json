@@ -2,7 +2,7 @@
   "expo": {
     "name": "happylokam partner",
     "slug": "happylokam-partner",
-    "version": "1.0.42",
+    "version": "1.0.45",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -31,7 +31,7 @@
         "backgroundColor": "#0052FF"
       },
       "package": "com.happylokam.partner",
-      "versionCode": 42,
+      "versionCode": 45,
       "navigationBar": {
         "backgroundColor": "#0d1117",
         "barStyle": "light-content"
