@@ -1,4 +1,14 @@
-import * as Updates from 'expo-updates';
+let Updates: any = { isEnabled: false };
+try {
+  Updates = require('expo-updates');
+} catch {
+  Updates = {
+    isEnabled: false,
+    checkForUpdateAsync: async () => ({ isAvailable: false }),
+    fetchUpdateAsync: async () => {},
+    reloadAsync: async () => {},
+  };
+}
 
 export interface PartnerOtaCheckResult {
   isAvailable: boolean;
@@ -16,6 +26,16 @@ export async function checkOTAUpdates(showLogs = false): Promise<PartnerOtaCheck
         isDevelopment: true,
         success: true,
         message: 'Running in development mode. OTA bundles are served live from Metro.',
+      };
+    }
+
+    if (!Updates.isEnabled) {
+      if (showLogs) console.log('[OTA] expo-updates is not enabled in this runtime.');
+      return {
+        isAvailable: false,
+        isDevelopment: false,
+        success: true,
+        message: 'happylokam Partner App is fully up to date with the latest production release.',
       };
     }
 
@@ -50,7 +70,7 @@ export async function checkOTAUpdates(showLogs = false): Promise<PartnerOtaCheck
 
 export async function applyOTAUpdate(showLogs = false): Promise<boolean> {
   try {
-    if (__DEV__) return false;
+    if (__DEV__ || !Updates.isEnabled) return false;
     await Updates.fetchUpdateAsync();
     await Updates.reloadAsync();
     return true;

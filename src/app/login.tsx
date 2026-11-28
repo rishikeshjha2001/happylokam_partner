@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
   ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StatusBar, Modal,
@@ -8,10 +8,15 @@ import { router } from 'expo-router';
 import { Mail, Lock, ArrowRight, Eye, EyeOff, Briefcase, X, KeyRound, CheckCircle2 } from 'lucide-react-native';
 import { PARTNER_API, API_BASE_URL } from '../constants/api';
 import PartnerDatabase from '../services/partnerDatabase';
+import { syncPartnerDeviceTokenWithBackend, getCachedPushToken } from '../services/pushNotifications';
 
 export default function LoginScreen() {
+  const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [loginOtp, setLoginOtp] = useState('');
+  const [loginOtpTimer, setLoginOtpTimer] = useState(0);
+  const [loginOtpSending, setLoginOtpSending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -27,6 +32,27 @@ export default function LoginScreen() {
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState('');
   const [forgotSuccess, setForgotSuccess] = useState('');
+  const [resetOtpTimer, setResetOtpTimer] = useState(0);
+
+  useEffect(() => {
+    let interval: any;
+    if (loginOtpTimer > 0) {
+      interval = setInterval(() => {
+        setLoginOtpTimer((prev) => (prev > 0 ? prev - 1 : 0));
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [loginOtpTimer]);
+
+  useEffect(() => {
+    let interval: any;
+    if (resetOtpTimer > 0) {
+      interval = setInterval(() => {
+        setResetOtpTimer((prev) => (prev > 0 ? prev - 1 : 0));
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [resetOtpTimer]);
 
   const handleOpenForgot = () => {
     setForgotInput(email.trim());
@@ -56,12 +82,40 @@ export default function LoginScreen() {
       if (!res.ok || !json.success) {
         throw new Error(json.error || 'Failed to send OTP verification code.');
       }
+      setResetOtpTimer(60);
       setForgotStep(2);
       setForgotSuccess(json.otp ? `OTP generated: ${json.otp}. Enter OTP & your new password.` : (json.message || 'Verification OTP issued. Please enter OTP & your new password.'));
     } catch (e: any) {
       setForgotError(e?.message || 'Network error while requesting verification OTP. Please retry.');
     } finally {
       setForgotLoading(false);
+    }
+  };
+
+  const handleSendLoginOtp = async () => {
+    if (!email.trim()) {
+      setError('Please enter your registered email, phone number, or HLP ID.');
+      return;
+    }
+    setError('');
+    setLoginOtpSending(true);
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneOrEmail: email.trim(), purpose: 'LOGIN', role: 'PARTNER' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to send login OTP.');
+      }
+      setLoginOtpTimer(60);
+      setSuccessMsg(json.otp ? `Login OTP generated: ${json.otp}. Enter OTP to sign in.` : (json.message || 'Login OTP sent. Please check your phone or email.'));
+    } catch (e: any) {
+      setError(e?.message || 'Network error while requesting login OTP.');
+    } finally {
+      setLoginOtpSending(false);
     }
   };
 
@@ -106,18 +160,66 @@ export default function LoginScreen() {
   };
 
   const handleLogin = async () => {
+    // 1. Instant OTP Login
+    if (loginMode === 'otp') {
+      if (!email.trim() || !loginOtp.trim()) {
+        setError('Please enter your email/phone and the 6-digit OTP.');
+        return;
+      }
+      setError('');
+      setLoading(true);
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/login-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneOrEmail: email.trim(), otp: loginOtp.trim() }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) {
+          setError(json.error || 'OTP login failed. Invalid or expired code.');
+          setLoading(false);
+          return;
+        }
+
+        const sessionData = json.user ? { ...json.user, token: json.token } : json.data;
+        await PartnerDatabase.saveSession(sessionData);
+
+        const pushTok = await getCachedPushToken();
+        if (pushTok && sessionData?.token) {
+          void syncPartnerDeviceTokenWithBackend(pushTok, sessionData.token);
+        }
+
+        router.replace('/(tabs)');
+      } catch (e: any) {
+        setError('Network error. Check your connection.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 2. Standard Password Login
     if (!email.trim() || !password.trim()) {
-      setError('Please enter email and password.');
+      setError('Please enter your email/phone and password.');
       return;
     }
     setError('');
     setLoading(true);
 
     try {
-      const res = await fetch(`${PARTNER_API}/login`, {
+      const clean = email.trim();
+      const payload = clean.toUpperCase().startsWith('HLP')
+        ? { hlpId: clean, password }
+        : clean.includes('@')
+        ? { email: clean, password }
+        : { phone: clean, password };
+
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify(payload),
       });
 
       const json = await res.json();
@@ -128,7 +230,14 @@ export default function LoginScreen() {
         return;
       }
 
-      await PartnerDatabase.saveSession(json.data);
+      const sessionData = json.user ? { ...json.user, token: json.token } : json.data;
+      await PartnerDatabase.saveSession(sessionData);
+
+      const pushTok = await getCachedPushToken();
+      if (pushTok && sessionData?.token) {
+        void syncPartnerDeviceTokenWithBackend(pushTok, sessionData.token);
+      }
+
       router.replace('/(tabs)');
     } catch (e: any) {
       setError('Network error. Check your connection.');
@@ -169,43 +278,134 @@ export default function LoginScreen() {
               </View>
             ) : null}
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Email Address</Text>
-              <View style={styles.inputRow}>
-                <Mail size={18} color="#64748b" />
-                <TextInput
-                  style={styles.input}
-                  placeholder="partner@example.com"
-                  placeholderTextColor="#475569"
-                  value={email}
-                  onChangeText={setEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
+            {/* Mode Switcher */}
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+              <TouchableOpacity
+                onPress={() => setLoginMode('password')}
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  backgroundColor: loginMode === 'password' ? 'rgba(37, 99, 235, 0.2)' : '#121622',
+                  borderWidth: 1,
+                  borderColor: loginMode === 'password' ? '#2563eb' : '#1c2333',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: loginMode === 'password' ? '#60a5fa' : '#64748b' }}>
+                  Password Login
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setLoginMode('otp')}
+                style={{
+                  flex: 1,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  backgroundColor: loginMode === 'otp' ? 'rgba(37, 99, 235, 0.2)' : '#121622',
+                  borderWidth: 1,
+                  borderColor: loginMode === 'otp' ? '#2563eb' : '#1c2333',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: loginMode === 'otp' ? '#60a5fa' : '#64748b' }}>
+                  Instant OTP Login
+                </Text>
+              </TouchableOpacity>
             </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.inputRow}>
-                <Lock size={18} color="#64748b" />
-                <TextInput
-                  style={styles.input}
-                  placeholder="••••••••"
-                  placeholderTextColor="#475569"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                  {showPassword ? <EyeOff size={18} color="#64748b" /> : <Eye size={18} color="#64748b" />}
+            {loginMode === 'otp' ? (
+              <>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>HLP ID, Email, or Phone</Text>
+                  <View style={[styles.inputRow, { paddingRight: 6 }]}>
+                    <Mail size={18} color="#64748b" />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. HLP-1024 or email or phone"
+                      placeholderTextColor="#475569"
+                      value={email}
+                      onChangeText={setEmail}
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity
+                      onPress={handleSendLoginOtp}
+                      disabled={loginOtpSending || loginOtpTimer > 0}
+                      style={{
+                        backgroundColor: loginOtpTimer > 0 ? '#334155' : '#2563eb',
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                      }}
+                    >
+                      {loginOtpSending ? (
+                        <ActivityIndicator size="small" color="#ffffff" />
+                      ) : (
+                        <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
+                          {loginOtpTimer > 0 ? `${loginOtpTimer}s` : 'Send OTP'}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>6-Digit Login OTP</Text>
+                  <View style={styles.inputRow}>
+                    <KeyRound size={18} color="#64748b" />
+                    <TextInput
+                      style={[styles.input, { letterSpacing: 4, fontWeight: '700' }]}
+                      placeholder="••••••"
+                      placeholderTextColor="#475569"
+                      value={loginOtp}
+                      onChangeText={setLoginOtp}
+                      keyboardType="numeric"
+                      maxLength={6}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>HLP ID, Email, or Phone</Text>
+                  <View style={styles.inputRow}>
+                    <Mail size={18} color="#64748b" />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="partner@example.com or HLP ID"
+                      placeholderTextColor="#475569"
+                      value={email}
+                      onChangeText={setEmail}
+                      autoCapitalize="none"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Password</Text>
+                  <View style={styles.inputRow}>
+                    <Lock size={18} color="#64748b" />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="••••••••"
+                      placeholderTextColor="#475569"
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!showPassword}
+                    />
+                    <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                      {showPassword ? <EyeOff size={18} color="#64748b" /> : <Eye size={18} color="#64748b" />}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <TouchableOpacity style={styles.forgotLinkRow} onPress={handleOpenForgot}>
+                  <Text style={styles.forgotLinkText}>Forgot Password?</Text>
                 </TouchableOpacity>
-              </View>
-            </View>
-
-            <TouchableOpacity style={styles.forgotLinkRow} onPress={handleOpenForgot}>
-              <Text style={styles.forgotLinkText}>Forgot Password?</Text>
-            </TouchableOpacity>
+              </>
+            )}
 
             <TouchableOpacity
               style={[styles.loginBtn, loading && { opacity: 0.7 }]}
@@ -217,7 +417,7 @@ export default function LoginScreen() {
                 <ActivityIndicator color="#ffffff" />
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={styles.loginBtnText}>Sign In</Text>
+                  <Text style={styles.loginBtnText}>{loginMode === 'otp' ? 'Verify OTP & Sign In' : 'Sign In'}</Text>
                   <ArrowRight size={18} color="#ffffff" />
                 </View>
               )}
@@ -284,15 +484,17 @@ export default function LoginScreen() {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.modalSubmitBtn, forgotLoading && { opacity: 0.7 }]}
-                  disabled={forgotLoading}
+                  style={[styles.modalSubmitBtn, (forgotLoading || resetOtpTimer > 0) && { opacity: 0.7 }]}
+                  disabled={forgotLoading || resetOtpTimer > 0}
                   onPress={handleSendResetOtp}
                   activeOpacity={0.88}
                 >
                   {forgotLoading ? (
                     <ActivityIndicator color="#ffffff" />
                   ) : (
-                    <Text style={styles.modalSubmitBtnText}>Send OTP Code</Text>
+                    <Text style={styles.modalSubmitBtnText}>
+                      {resetOtpTimer > 0 ? `Resend in ${resetOtpTimer}s` : 'Send OTP Code'}
+                    </Text>
                   )}
                 </TouchableOpacity>
               </View>

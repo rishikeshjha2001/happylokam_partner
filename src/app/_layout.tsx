@@ -3,12 +3,14 @@ import { StatusBar } from 'react-native';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { checkAndApplyOTAUpdates } from '../services/otaService';
+import { registerForPushNotifications } from '../services/pushNotifications';
 import PartnerDatabase from '../services/partnerDatabase';
 
 export default function RootLayout() {
   useEffect(() => {
     void PartnerDatabase.migrateOperationalCache('2026-11-20-clean-wipe-v36');
     void checkAndApplyOTAUpdates();
+    void registerForPushNotifications();
   }, []);
 
   return (
