@@ -155,35 +155,25 @@ export default function SettingsScreen() {
       setCheckingOta(false);
       setAlertConfig({
         visible: true,
-        type: 'success',
-        title: 'App Up to Date 🚀',
-        message: 'happylokam Partner App is running the latest production updates.',
+        type: 'warning',
+        title: 'Update Check Failed',
+        message: e?.message || 'Unable to verify cloud updates right now.',
       });
     }
   };
 
   const handleCleanAllData = () => {
     Alert.alert(
-      'Clean All Partner Data & Bookings?',
-      'This will completely wipe old cached reservations, test bookings, and local data to give you a fresh, clean dashboard.',
+      'Clear Local App Cache?',
+      'This clears locally cached services and bookings on this device and refreshes fresh data from the server. Your account records on HappyLokam remain safe.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Clean Now',
+          text: 'Clear Cache',
           style: 'destructive',
           onPress: async () => {
-            await PartnerDatabase.cleanAllPartnerData();
-            try {
-              const session = await PartnerDatabase.getSession();
-              if (session?.token) {
-                const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://happylokam.com/api/v1';
-                await fetch(`${API_URL}/partners/reset-data`, {
-                  method: 'POST',
-                  headers: { Authorization: `Bearer ${session.token}` },
-                }).catch(() => {});
-              }
-            } catch {}
-            Alert.alert('Data Cleaned Successfully ✨', 'All old partner bookings, test data, and cached records have been cleared.');
+            await PartnerDatabase.cleanCache();
+            Alert.alert('Cache Cleared ✨', 'Local device cache has been cleared.');
             router.replace('/(tabs)');
           },
         },
@@ -322,8 +312,8 @@ export default function SettingsScreen() {
               <Trash2 size={18} color="#f87171" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.rowTitle, { color: '#f87171' }]}>Clean All Old Partner Data & Bookings</Text>
-              <Text style={styles.rowSub}>Clear old cached reservations and reset dashboard</Text>
+              <Text style={[styles.rowTitle, { color: '#f87171' }]}>Clear Local App Cache</Text>
+              <Text style={styles.rowSub}>Clear cached listings & bookings and re-sync cleanly</Text>
             </View>
             <ChevronRight size={18} color="#64748b" />
           </TouchableOpacity>

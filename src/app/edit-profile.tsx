@@ -22,6 +22,7 @@ import {
   Save,
   Sparkles,
 } from 'lucide-react-native';
+import { PARTNER_API } from '../constants/api';
 import PartnerDatabase from '../services/partnerDatabase';
 import CustomAlert from '../components/CustomAlert';
 
@@ -85,30 +86,66 @@ export default function EditProfileScreen() {
     }
 
     setSaving(true);
-    setTimeout(async () => {
+    try {
       const session = await PartnerDatabase.getSession();
-      if (session) {
-        session.businessName = businessName.trim();
-        session.name = businessName.trim();
-        session.ownerName = ownerName.trim();
-        session.phone = phone.trim();
-        session.location = location.trim();
-        session.categories = categories
-          .split(',')
-          .map((c) => c.trim())
-          .filter((c) => c.length > 0);
-        await PartnerDatabase.saveSession(session);
+      if (!session?.token) {
+        throw new Error('Your session has expired. Please sign in again.');
       }
+      const cleanedCategories = categories
+        .split(',')
+        .map((c) => c.trim())
+        .filter((c) => c.length > 0);
+
+      const res = await fetch(`${PARTNER_API}/update-profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({
+          name: ownerName.trim(),
+          ownerName: ownerName.trim(),
+          businessName: businessName.trim(),
+          phone: phone.trim(),
+          location: location.trim(),
+          categories: cleanedCategories,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Could not save profile changes to server.');
+      }
+
+      const updatedSession = {
+        ...session,
+        ...(json.data || {}),
+        businessName: businessName.trim(),
+        name: ownerName.trim(),
+        ownerName: ownerName.trim(),
+        phone: phone.trim(),
+        location: location.trim(),
+        categories: cleanedCategories,
+        token: session.token,
+      };
+      await PartnerDatabase.saveSession(updatedSession);
 
       setSaving(false);
       setAlertConfig({
         visible: true,
         type: 'success',
         title: 'Profile Updated! ✨',
-        message: 'Your partner business information has been successfully updated.',
+        message: 'Your partner business information has been saved.',
         onClose: () => router.back(),
       });
-    }, 700);
+    } catch (err: any) {
+      setSaving(false);
+      setAlertConfig({
+        visible: true,
+        type: 'error',
+        title: 'Update Failed',
+        message: err?.message || 'Network error saving profile updates.',
+      });
+    }
   };
 
   return (

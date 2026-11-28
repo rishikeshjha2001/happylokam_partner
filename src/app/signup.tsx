@@ -59,7 +59,8 @@ export default function SignupScreen() {
 
   const handleSubmit = async () => {
     setError('');
-    if (!form.location.trim()) { setError('Location is required.'); return; }
+    if (!form.city.trim()) { setError('Primary city is required.'); return; }
+    if (!form.location.trim()) { setError('Street address / area is required.'); return; }
     setLoading(true);
 
     try {
@@ -169,8 +170,8 @@ export default function SignupScreen() {
           {/* Step 3: Location, Documents & Referral */}
           {step === 3 && (
             <>
-              <InputField icon={<MapPin size={18} color="#64748b" />} label="City / Location" value={form.location} onChange={(v: string) => update('location', v)} placeholder="Patna, Bihar" />
-              <InputField icon={<Building2 size={18} color="#64748b" />} label="Full Address" value={form.city} onChange={(v: string) => update('city', v)} placeholder="Sector 5, Kankarbagh" />
+              <InputField icon={<MapPin size={18} color="#64748b" />} label="Primary City *" value={form.city} onChange={(v: string) => update('city', v)} placeholder="e.g. Patna, Bihar" />
+              <InputField icon={<Building2 size={18} color="#64748b" />} label="Full Business Address / Area *" value={form.location} onChange={(v: string) => update('location', v)} placeholder="Sector 5, Kankarbagh, Patna" />
               <InputField icon={<FileText size={18} color="#64748b" />} label="GST Number (Optional)" value={form.gstNumber} onChange={(v: string) => update('gstNumber', v)} placeholder="22AAAAA0000A1Z5" />
               <InputField icon={<FileText size={18} color="#64748b" />} label="PAN Number (Optional)" value={form.panNumber} onChange={(v: string) => update('panNumber', v)} placeholder="10-digit PAN (optional)" />
               <InputField icon={<Gift size={18} color="#60a5fa" />} label="Referral Code (Optional)" value={form.referredByCode} onChange={(v: string) => update('referredByCode', v.toUpperCase())} placeholder="e.g. HLP-ROYA-9X2F" />

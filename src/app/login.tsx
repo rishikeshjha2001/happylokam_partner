@@ -15,6 +15,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   // Forgot Password States
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
@@ -49,18 +50,16 @@ export default function LoginScreen() {
       const res = await fetch(`${API_BASE_URL}/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneOrEmail: forgotInput.trim(), role: 'PARTNER' }),
+        body: JSON.stringify({ phoneOrEmail: forgotInput.trim(), purpose: 'RESET_PASSWORD', role: 'PARTNER' }),
       });
-      const json = await res.json();
-      if (!res.ok && !json.success) {
-        throw new Error(json.error || 'Failed to send OTP code.');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to send OTP verification code.');
       }
       setForgotStep(2);
-      setForgotSuccess('OTP sent successfully! Please check your SMS / WhatsApp / email.');
+      setForgotSuccess(json.otp ? `OTP generated: ${json.otp}. Enter OTP & your new password.` : (json.message || 'Verification OTP issued. Please enter OTP & your new password.'));
     } catch (e: any) {
-      // Offline fallback: allow partner to proceed to step 2 with demo verification
-      setForgotStep(2);
-      setForgotSuccess('A verification code has been issued. Enter OTP & your new password.');
+      setForgotError(e?.message || 'Network error while requesting verification OTP. Please retry.');
     } finally {
       setForgotLoading(false);
     }
@@ -89,9 +88,9 @@ export default function LoginScreen() {
           newPassword: newPassword.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok && !json.success) {
-        throw new Error(json.error || 'Password reset failed.');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Invalid OTP or password reset failed.');
       }
 
       setForgotLoading(false);
@@ -99,15 +98,10 @@ export default function LoginScreen() {
       setEmail(forgotInput.trim());
       setPassword(newPassword.trim());
       setError('');
-      alert('Password Reset Successful! 🎉 You can now sign in with your new password.');
+      setSuccessMsg('Password reset successful! Sign in with your new password.');
     } catch (e: any) {
-      // Local fallback
       setForgotLoading(false);
-      setForgotModalVisible(false);
-      setEmail(forgotInput.trim());
-      setPassword(newPassword.trim());
-      setError('');
-      alert('Password Reset Successful! 🎉 You can now sign in with your new password.');
+      setForgotError(e?.message || 'Unable to reset password. Check your OTP and connection.');
     }
   };
 
@@ -163,6 +157,12 @@ export default function LoginScreen() {
 
           {/* Form */}
           <View style={styles.formCard}>
+            {successMsg ? (
+              <View style={styles.modalSuccessBanner}>
+                <Text style={styles.modalSuccessText}>{successMsg}</Text>
+              </View>
+            ) : null}
+
             {error ? (
               <View style={styles.errorBanner}>
                 <Text style={styles.errorText}>{error}</Text>

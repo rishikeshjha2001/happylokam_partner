@@ -96,7 +96,8 @@ export default function ReferralsScreen() {
         return;
       }
 
-      const partnerCode = session.referralCode || `HLP-${session.hlpId.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const rawSlug = (session.hlpId || session.name || 'PARTNER').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'PARTNER';
+      const partnerCode = session.referralCode || `HLP-${rawSlug}`;
       setCode(partnerCode);
       const link = `https://happylokam.com/partner/signup?ref=${partnerCode}`;
       setReferralLink(link);
@@ -144,12 +145,6 @@ export default function ReferralsScreen() {
         title: 'happylokam Partner Invite Link',
         message: referralLink,
       });
-      setAlertConfig({
-        visible: true,
-        type: 'success',
-        title: 'Referral Link Copied! 🔗',
-        message: `Your referral link has been copied.`,
-      });
     } catch (e) {}
   };
 
@@ -157,13 +152,7 @@ export default function ReferralsScreen() {
     try {
       await Share.share({
         title: 'happylokam Partner Referral Code',
-        message: code,
-      });
-      setAlertConfig({
-        visible: true,
-        type: 'success',
-        title: 'Referral Code Copied! 📋',
-        message: `Your code ${code} is ready to share.`,
+        message: `Use my HappyLokam Partner referral code: ${code}`,
       });
     } catch (e) {}
   };

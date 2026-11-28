@@ -38,6 +38,13 @@ import CustomAlert, { CustomAlertOptions } from '../../components/CustomAlert';
 
 const STATUS_FILTERS = ['ALL', 'PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED'];
 
+const isDialablePhone = (p?: string): string | null => {
+  if (!p || typeof p !== 'string') return null;
+  if (p.toLowerCase().includes('protected') || p.toLowerCase().includes('admin')) return null;
+  const digits = p.replace(/[^0-9]/g, '');
+  return digits.length >= 10 ? digits : null;
+};
+
 export default function BookingsScreen() {
   const [bookings, setBookings] = useState<PartnerBooking[]>([]);
   const [filteredBookings, setFilteredBookings] = useState<PartnerBooking[]>([]);
@@ -116,7 +123,11 @@ export default function BookingsScreen() {
   };
 
   const handleUpdateStatus = async (id: string, newStatus: 'CONFIRMED' | 'COMPLETED' | 'CANCELLED') => {
-    const actionLabel = newStatus === 'CONFIRMED' ? 'accept' : newStatus === 'COMPLETED' ? 'complete' : 'decline';
+    if (newStatus === 'COMPLETED') {
+      handleOpenBookingDetails(id);
+      return;
+    }
+    const actionLabel = newStatus === 'CONFIRMED' ? 'accept' : 'decline';
 
     setAlertConfig({
       type: newStatus === 'CANCELLED' ? 'warning' : 'confirm',
@@ -128,34 +139,33 @@ export default function BookingsScreen() {
         try {
           setActionLoadingId(id);
           const session = await PartnerDatabase.getSession();
-          if (session) {
-            try {
-              const res = await fetch(`${PARTNER_API}/bookings/${id}/status`, {
-                method: 'PUT',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${session.token}`,
-                },
-                body: JSON.stringify({ status: newStatus }),
-              });
-              const json = await res.json();
-              if (json.success) {
-                fetchBookings();
-                return;
-              }
-            } catch (e) {}
+          if (!session?.token) {
+            throw new Error('Authentication session missing. Please log in again.');
           }
-
-          // Local update fallback
-          const updated = bookings.map((b) => (b.id === id ? { ...b, status: newStatus } : b));
-          setBookings(updated);
-          await PartnerDatabase.saveBookings(updated);
-
+          const res = await fetch(`${PARTNER_API}/bookings/${id}/status`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.token}`,
+            },
+            body: JSON.stringify({ status: newStatus }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.success) {
+            throw new Error(json.error || `Could not update reservation status to ${newStatus}.`);
+          }
+          await fetchBookings();
           setAlertConfig({
             type: 'success',
             title: 'Booking Updated',
             message: `Reservation status changed to ${newStatus}.`,
             confirmText: 'Done',
+          });
+        } catch (err: any) {
+          setAlertConfig({
+            type: 'error',
+            title: 'Action Failed',
+            message: err?.message || 'Unable to update booking status right now. Check your connection and retry.',
           });
         } finally {
           setActionLoadingId(null);
@@ -268,7 +278,10 @@ export default function BookingsScreen() {
                 onPress={() => setActiveFilter(f)}
               >
                 <Text style={[styles.filterChipText, isSelected && styles.filterChipTextSelected]}>
-                  {f === 'ALL' ? 'All' : f.charAt(0) + f.slice(1).toLowerCase()} ({count})
+                  {f === 'ALL'
+                    ? 'All'
+                    : f.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase())}{' '}
+                  ({count})
                 </Text>
               </TouchableOpacity>
             );
@@ -305,8 +318,19 @@ export default function BookingsScreen() {
             const isActionLoading = actionLoadingId === b.id;
             const totalPlates = b.platesCount || ((b.vegPlatesCount || 0) + (b.nonVegPlatesCount || 0));
             const customerName = b.customerName || b.user?.name || 'Customer';
-            const customerPhone = b.customerPhone || b.user?.phone;
+            const customerPhone = isDialablePhone(b.customerPhone || b.user?.phone);
             const eventDate = b.bookingDate || b.date;
+            const bAny = b as any;
+            const grossVal = Number(bAny.fullAmount || b.totalAmount || b.baseAmount || 0);
+            const balanceDue = Number(bAny.balanceDue || 0);
+            const isTokenMode = bAny.paymentMode === 'TOKEN' || balanceDue > 0;
+            const modeLabel = bAny.bookingOption === 'FULL_VENUE'
+              ? '🏛️ Full Venue Booking'
+              : bAny.bookingOption === 'PER_PLATE'
+              ? `🍽️ Per-Plate Catering${bAny.hallIncluded ? ' (Hall Incl.)' : ''}`
+              : bAny.bookingOption === 'PACKAGE'
+              ? '🎁 Package Booking'
+              : null;
 
             return (
               <TouchableOpacity
@@ -366,12 +390,19 @@ export default function BookingsScreen() {
                     </View>
                   )}
 
+                  {modeLabel && (
+                    <View style={styles.detailRow}>
+                      <Sparkles size={13} color="#c084fc" />
+                      <Text style={[styles.detailText, { color: '#e9d5ff', fontWeight: '700' }]}>{modeLabel}</Text>
+                    </View>
+                  )}
+
                   <View style={styles.detailRow}>
                     <DollarSign size={14} color="#60a5fa" />
                     <Text style={styles.priceText}>
-                      ₹{(b.totalAmount || b.baseAmount || 0).toLocaleString('en-IN')}{' '}
+                      ₹{grossVal.toLocaleString('en-IN')}{' '}
                       <Text style={styles.paymentStatusText}>
-                        ({b.paymentStatus || 'Verified'})
+                        ({isTokenMode ? `20% Token Paid • Due at Arrival: ₹${balanceDue.toLocaleString('en-IN')}` : (b.paymentStatus || 'Paid in Full')})
                       </Text>
                     </Text>
                   </View>

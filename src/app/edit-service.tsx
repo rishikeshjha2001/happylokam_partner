@@ -47,10 +47,15 @@ import {
   BookOpen,
   Check,
   FileCheck,
+  Image as ImageIcon,
+  Package,
 } from 'lucide-react-native';
-import PartnerDatabase, { PartnerServiceItem, PartnerAddOnService, VenueAmenitiesPolicy } from '../services/partnerDatabase';
+import PartnerDatabase, { PartnerServiceItem, PartnerAddOnService, PartnerServicePackage, VenueAmenitiesPolicy } from '../services/partnerDatabase';
 import { PARTNER_API } from '../constants/api';
 import CustomAlert from '../components/CustomAlert';
+import PartnerClassificationSection from '../components/PartnerClassificationSection';
+import { PARTNER_CATEGORIES } from '../constants/partnerTaxonomy';
+import { pickAndUploadPhoto, resolvePhotoUri } from '../utils/photo';
 
 export const CELEBRATION_TYPES = [
   { id: 'WEDDING', label: '💍 Wedding & Reception', icon: '💍' },
@@ -70,6 +75,7 @@ export const CELEBRATION_TYPES = [
 
 export const CATEGORIES = [
   { id: 'VENUE', label: '🏰 Banquet & Venue', desc: 'Banquet Hall, Resort, Lawn, Farmhouse' },
+  { id: 'RESTAURANT', label: '🍽️ Restro, Cafe & Lounge', desc: 'Fine Dining, Rooftop Lounge, Party Cafe, Private Cabins' },
   { id: 'CATERING', label: '🍽️ Food & Catering', desc: 'Buffet, Live Counters, Traditional Feasts' },
   { id: 'PHOTOGRAPHY', label: '📸 Photography & Video', desc: 'Pre-wedding, 4K Cinema, Candid, Drone' },
   { id: 'DJ_MUSIC', label: '🎶 DJ, Sound & FX', desc: 'Stage Sound, Cold Pyro, Dry Ice, LED Floor' },
@@ -81,6 +87,7 @@ export const CATEGORIES = [
 
 export const normalizeCategory = (cat: string = '') => {
   const c = cat.toUpperCase();
+  if (c.includes('RESTRO') || c.includes('RESTAURANT') || c.includes('CAFE') || c.includes('LOUNGE') || c.includes('DINING')) return 'RESTAURANT';
   if (c.includes('VENUE') || c.includes('BANQUET') || c.includes('HALL') || c.includes('RESORT') || c.includes('LAWN')) return 'VENUE';
   if (c.includes('CATER') || c.includes('BUFFET') || c.includes('FOOD')) return 'CATERING';
   if (c.includes('PHOTO') || c.includes('CINEMA') || c.includes('VIDEO')) return 'PHOTOGRAPHY';
@@ -115,6 +122,26 @@ export default function EditServiceScreen() {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('VENUE');
   const [subCategory, setSubCategory] = useState('');
+  const [tagsList, setTagsList] = useState<string[]>([]);
+  const [images, setImages] = useState<string[]>([]);
+  const [customImageUrl, setCustomImageUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [packages, setPackages] = useState<PartnerServicePackage[]>([]);
+  const [showPackageForm, setShowPackageForm] = useState(false);
+  const [pkgName, setPkgName] = useState('');
+  const [pkgGuests, setPkgGuests] = useState('');
+  const [pkgPrice, setPkgPrice] = useState('');
+  const [pkgDesc, setPkgDesc] = useState('');
+  const [restroSeatingCapacity, setRestroSeatingCapacity] = useState('80');
+  const [restroMinBill, setRestroMinBill] = useState('500');
+  const [restroPerHeadVeg, setRestroPerHeadVeg] = useState('450');
+  const [restroPerHeadNonVeg, setRestroPerHeadNonVeg] = useState('650');
+  const [restroHasPrivateCabin, setRestroHasPrivateCabin] = useState(true);
+  const [restroHasAcDining, setRestroHasAcDining] = useState(true);
+  const [restroHasRooftop, setRestroHasRooftop] = useState(false);
+  const [restroHasBarMocktail, setRestroHasBarMocktail] = useState(false);
+  const [restroHasDjSound, setRestroHasDjSound] = useState(false);
+  const [featuresText, setFeaturesText] = useState('');
   const [city, setCity] = useState('');
   const [location, setLocation] = useState('');
   const [mapUrl, setMapUrl] = useState('');
@@ -128,6 +155,8 @@ export default function EditServiceScreen() {
   const [isActive, setIsActive] = useState(true);
 
   // 1. VENUE SPECIFIC STATE
+  const [venueBookingMode, setVenueBookingMode] = useState<'PER_PLATE' | 'FULL_VENUE' | 'BOTH'>('BOTH');
+  const [hallIncludedWithPlates, setHallIncludedWithPlates] = useState(true);
   const [baseHallPrice, setBaseHallPrice] = useState('25000');
   const [pricePerPlateVeg, setPricePerPlateVeg] = useState('750');
   const [pricePerPlateNonVeg, setPricePerPlateNonVeg] = useState('1050');
@@ -150,6 +179,21 @@ export default function EditServiceScreen() {
     'OFFICE_EVENTS',
   ]);
   const [celebrationPricing, setCelebrationPricing] = useState<Record<string, { baseHallPrice?: string; pricePerPlateVeg?: string; pricePerPlateNonVeg?: string }>>({});
+  const [showCelebPricingMatrix, setShowCelebPricingMatrix] = useState(false);
+
+  const updateCelebPrice = (
+    celebId: string,
+    field: 'baseHallPrice' | 'pricePerPlateVeg' | 'pricePerPlateNonVeg',
+    val: string
+  ) => {
+    setCelebrationPricing((prev) => ({
+      ...prev,
+      [celebId]: {
+        ...(prev[celebId] || {}),
+        [field]: val,
+      },
+    }));
+  };
 
   // 2. CATERING SPECIFIC STATE
   const [cateringVegPlate, setCateringVegPlate] = useState('650');
@@ -278,9 +322,21 @@ export default function EditServiceScreen() {
   const populateForm = (item: any) => {
     setService(item);
     setName(item.name || '');
+    const rawUpperCat = String(item.category || '').trim().toUpperCase();
     const detectedNormCat = normalizeCategory(item.category);
-    setCategory(detectedNormCat);
-    setSubCategory(item.subCategory || '');
+    const matchedTaxCat = PARTNER_CATEGORIES.find((c) => c.id === rawUpperCat)?.id;
+    setCategory(matchedTaxCat || detectedNormCat);
+    setImages(Array.isArray(item.images) ? item.images.filter(Boolean) : []);
+    setPackages(Array.isArray(item.packages) ? item.packages : []);
+    setSubCategory(item.subCategory || item.amenitiesPolicy?.subCategory || '');
+    const initialTags = Array.isArray((item as any).tags) && (item as any).tags.length > 0
+      ? (item as any).tags
+      : (Array.isArray(item.amenitiesPolicy?.tags) ? item.amenitiesPolicy.tags : []);
+    setTagsList(initialTags);
+    const initialFeats = Array.isArray(item.features) && item.features.length > 0
+      ? item.features
+      : (Array.isArray(item.amenitiesPolicy?.features) ? item.amenitiesPolicy.features : []);
+    setFeaturesText(initialFeats.join(', '));
     setDescription(item.description || '');
     setCity(item.city || '');
     setLocation(item.location || '');
@@ -294,6 +350,17 @@ export default function EditServiceScreen() {
     if (item.supportedCelebrations && Array.isArray(item.supportedCelebrations)) {
       setSupportedCelebrations(item.supportedCelebrations);
     }
+    if (item.celebrationPricing && typeof item.celebrationPricing === 'object') {
+      const formattedPricing: Record<string, any> = {};
+      Object.entries(item.celebrationPricing).forEach(([k, v]: [string, any]) => {
+        formattedPricing[k] = {
+          baseHallPrice: v.baseHallPrice ? String(v.baseHallPrice) : undefined,
+          pricePerPlateVeg: v.pricePerPlateVeg ? String(v.pricePerPlateVeg) : undefined,
+          pricePerPlateNonVeg: v.pricePerPlateNonVeg ? String(v.pricePerPlateNonVeg) : undefined,
+        };
+      });
+      setCelebrationPricing(formattedPricing);
+    }
     if (item.addOnServices && Array.isArray(item.addOnServices)) {
       setAddOnServices(item.addOnServices);
     }
@@ -301,31 +368,64 @@ export default function EditServiceScreen() {
     const p = item.amenitiesPolicy || {};
 
     if (detectedNormCat === 'VENUE') {
-      if (item.baseHallPrice) setBaseHallPrice(String(item.baseHallPrice));
-      if (item.pricePerPlateVeg) setPricePerPlateVeg(String(item.pricePerPlateVeg));
-      if (item.pricePerPlateNonVeg) setPricePerPlateNonVeg(String(item.pricePerPlateNonVeg));
-      if (item.minGuests) setMinGuests(String(item.minGuests));
-      if (item.maxGuests) setMaxGuests(String(item.maxGuests));
-      if (item.capacity) setCapacity(String(item.capacity));
-      if (p.parkingCapacityCars) setParkingCars(String(p.parkingCapacityCars));
-      if (p.parkingCapacityBikes) setParkingBikes(String(p.parkingCapacityBikes));
+      const loadedHall = item.baseHallPrice !== undefined ? Number(item.baseHallPrice) : 0;
+      const loadedVeg = (item.pricePerPlateVeg ?? item.pricePerPlate) !== undefined && (item.pricePerPlateVeg ?? item.pricePerPlate) !== null
+        ? Number(item.pricePerPlateVeg ?? item.pricePerPlate)
+        : 0;
+      const loadedNonVeg = item.pricePerPlateNonVeg !== undefined && item.pricePerPlateNonVeg !== null
+        ? Number(item.pricePerPlateNonVeg)
+        : 0;
+      setBaseHallPrice(String(loadedHall));
+      setPricePerPlateVeg(String(loadedVeg));
+      setPricePerPlateNonVeg(String(loadedNonVeg));
+      const rawMode = String(item.venueBookingMode || p.venueBookingMode || '').toUpperCase();
+      if (rawMode === 'PER_PLATE' || rawMode === 'FULL_VENUE' || rawMode === 'BOTH') {
+        setVenueBookingMode(rawMode);
+      } else if (loadedHall > 0 && (loadedVeg > 0 || loadedNonVeg > 0)) {
+        setVenueBookingMode('BOTH');
+      } else if (loadedVeg > 0 || loadedNonVeg > 0) {
+        setVenueBookingMode('PER_PLATE');
+      } else {
+        setVenueBookingMode('FULL_VENUE');
+      }
+      if (typeof p.hallIncludedWithPlates === 'boolean') {
+        setHallIncludedWithPlates(p.hallIncludedWithPlates);
+      } else {
+        setHallIncludedWithPlates(loadedHall === 0);
+      }
+      if (item.minGuests !== undefined && item.minGuests !== null) setMinGuests(String(item.minGuests));
+      if (item.maxGuests !== undefined && item.maxGuests !== null) setMaxGuests(String(item.maxGuests));
+      if (item.capacity !== undefined && item.capacity !== null) setCapacity(String(item.capacity));
+      if (p.parkingCapacityCars !== undefined && p.parkingCapacityCars !== null) setParkingCars(String(p.parkingCapacityCars));
+      if (p.parkingCapacityBikes !== undefined && p.parkingCapacityBikes !== null) setParkingBikes(String(p.parkingCapacityBikes));
       if (p.valetAvailable !== undefined) setValetAvailable(p.valetAvailable);
       if (p.centralAc !== undefined) setCentralAc(p.centralAc);
-      if (p.bridalRoomsCount) setBridalRooms(String(p.bridalRoomsCount));
-      if (p.guestRoomsCount) setGuestRooms(String(p.guestRoomsCount));
+      if (p.bridalRoomsCount !== undefined && p.bridalRoomsCount !== null) setBridalRooms(String(p.bridalRoomsCount));
+      if (p.guestRoomsCount !== undefined && p.guestRoomsCount !== null) setGuestRooms(String(p.guestRoomsCount));
       if (p.djCutoffTime) setDjCutoffTime(p.djCutoffTime);
       if (p.outsideDecoratorAllowed !== undefined) setOutsideDecoratorAllowed(p.outsideDecoratorAllowed);
       if (p.cctvSecurity !== undefined) setCctvSecurity(p.cctvSecurity);
+    } else if (detectedNormCat === 'RESTAURANT') {
+      if (p.restroSeatingCapacity !== undefined && p.restroSeatingCapacity !== null) setRestroSeatingCapacity(String(p.restroSeatingCapacity));
+      if (p.restroMinBill !== undefined && p.restroMinBill !== null) setRestroMinBill(String(p.restroMinBill));
+      else if (item.pricing !== undefined && item.pricing !== null) setRestroMinBill(String(item.pricing));
+      if (item.pricePerPlateVeg !== undefined && item.pricePerPlateVeg !== null) setRestroPerHeadVeg(String(item.pricePerPlateVeg));
+      if (item.pricePerPlateNonVeg !== undefined && item.pricePerPlateNonVeg !== null) setRestroPerHeadNonVeg(String(item.pricePerPlateNonVeg));
+      if (p.restroHasPrivateCabin !== undefined) setRestroHasPrivateCabin(Boolean(p.restroHasPrivateCabin));
+      if (p.restroHasAcDining !== undefined) setRestroHasAcDining(Boolean(p.restroHasAcDining));
+      if (p.restroHasRooftop !== undefined) setRestroHasRooftop(Boolean(p.restroHasRooftop));
+      if (p.restroHasBarMocktail !== undefined) setRestroHasBarMocktail(Boolean(p.restroHasBarMocktail));
+      if (p.restroHasDjSound !== undefined) setRestroHasDjSound(Boolean(p.restroHasDjSound));
     } else if (detectedNormCat === 'CATERING') {
-      if (item.pricePerPlateVeg) setCateringVegPlate(String(item.pricePerPlateVeg));
-      if (item.pricePerPlateNonVeg) setCateringNonVegPlate(String(item.pricePerPlateNonVeg));
-      if (item.minGuests) setCateringMinGuests(String(item.minGuests));
-      if (item.maxGuests) setCateringMaxGuests(String(item.maxGuests));
+      if (item.pricePerPlateVeg !== undefined && item.pricePerPlateVeg !== null) setCateringVegPlate(String(item.pricePerPlateVeg));
+      if (item.pricePerPlateNonVeg !== undefined && item.pricePerPlateNonVeg !== null) setCateringNonVegPlate(String(item.pricePerPlateNonVeg));
+      if (item.minGuests !== undefined && item.minGuests !== null) setCateringMinGuests(String(item.minGuests));
+      if (item.maxGuests !== undefined && item.maxGuests !== null) setCateringMaxGuests(String(item.maxGuests));
       if (p.cuisines && Array.isArray(p.cuisines)) setCateringCuisines(p.cuisines);
     } else if (detectedNormCat === 'PHOTOGRAPHY') {
-      if (item.pricing) setPhotoBasePrice(String(item.pricing));
+      if (item.pricing !== undefined && item.pricing !== null) setPhotoBasePrice(String(item.pricing));
       if (p.deliverablesPhoto) {
-        if (p.deliverablesPhoto.albumPages) setPhotoAlbumPages(`${p.deliverablesPhoto.albumPages} Sheets`);
+        if (p.deliverablesPhoto.albumPages !== undefined) setPhotoAlbumPages(`${p.deliverablesPhoto.albumPages} Sheets`);
         if (p.deliverablesPhoto.has4kTeaser !== undefined) setPhotoHas4KTeaser(p.deliverablesPhoto.has4kTeaser);
         if (p.deliverablesPhoto.hasFullFilm !== undefined) setPhotoHasFullFilm(p.deliverablesPhoto.hasFullFilm);
         if (p.deliverablesPhoto.hasDrone !== undefined) setPhotoHasDrone(p.deliverablesPhoto.hasDrone);
@@ -333,34 +433,34 @@ export default function EditServiceScreen() {
         if (p.deliverablesPhoto.hasRawFiles !== undefined) setPhotoHasRawFiles(p.deliverablesPhoto.hasRawFiles);
       }
       if (p.teamSizePhoto) setPhotoTeamSize(p.teamSizePhoto);
-      if (p.deliveryWeeksPhoto) setPhotoDeliveryWeeks(`${p.deliveryWeeksPhoto} Weeks`);
+      if (p.deliveryWeeksPhoto !== undefined) setPhotoDeliveryWeeks(`${p.deliveryWeeksPhoto} Weeks`);
     } else if (detectedNormCat === 'DJ_MUSIC') {
-      if (item.pricing) setDjBasePrice(String(item.pricing));
+      if (item.pricing !== undefined && item.pricing !== null) setDjBasePrice(String(item.pricing));
       if (p.soundSetupTier) setDjSoundTier(p.soundSetupTier);
-      if (p.eventHoursDJ) setDjIncludedHours(`${p.eventHoursDJ} Hours`);
+      if (p.eventHoursDJ !== undefined) setDjIncludedHours(`${p.eventHoursDJ} Hours`);
       if (p.specialFxRates) {
-        if (p.specialFxRates.coldPyroPrice) setDjColdPyroPrice(String(p.specialFxRates.coldPyroPrice));
-        if (p.specialFxRates.dryIcePrice) setDjDryIcePrice(String(p.specialFxRates.dryIcePrice));
-        if (p.specialFxRates.dholTeamPrice) setDjDholTeamPrice(String(p.specialFxRates.dholTeamPrice));
+        if (p.specialFxRates.coldPyroPrice !== undefined && p.specialFxRates.coldPyroPrice !== null) setDjColdPyroPrice(String(p.specialFxRates.coldPyroPrice));
+        if (p.specialFxRates.dryIcePrice !== undefined && p.specialFxRates.dryIcePrice !== null) setDjDryIcePrice(String(p.specialFxRates.dryIcePrice));
+        if (p.specialFxRates.dholTeamPrice !== undefined && p.specialFxRates.dholTeamPrice !== null) setDjDholTeamPrice(String(p.specialFxRates.dholTeamPrice));
       }
     } else if (detectedNormCat === 'DECORATION') {
-      if (item.pricing) setDecorBasePrice(String(item.pricing));
+      if (item.pricing !== undefined && item.pricing !== null) setDecorBasePrice(String(item.pricing));
       if (p.floralType) setDecorFloralType(p.floralType);
       if (p.stageDimensions) setDecorStageDimensions(p.stageDimensions);
       if (p.hasCustomNeonSign !== undefined) setDecorHasNeonSign(p.hasCustomNeonSign);
     } else if (detectedNormCat === 'MAKEUP') {
-      if (item.pricing) setMakeupBridalPrice(String(item.pricing));
+      if (item.pricing !== undefined && item.pricing !== null) setMakeupBridalPrice(String(item.pricing));
       if (p.makeupTechnique) setMakeupTechnique(p.makeupTechnique);
       if (p.isDoorstepAvailable !== undefined) setMakeupDoorstepAvailable(p.isDoorstepAvailable);
-      if (p.familyMakeupRatePerPerson) setMakeupFamilyRatePerPerson(String(p.familyMakeupRatePerPerson));
+      if (p.familyMakeupRatePerPerson !== undefined && p.familyMakeupRatePerPerson !== null) setMakeupFamilyRatePerPerson(String(p.familyMakeupRatePerPerson));
     } else if (detectedNormCat === 'PRIEST_PANDIT') {
-      if (item.pricing) setPanditDakshina(String(item.pricing));
-      if (p.hawanSamagriPrice) setPanditHawanKitPrice(String(p.hawanSamagriPrice));
+      if (item.pricing !== undefined && item.pricing !== null) setPanditDakshina(String(item.pricing));
+      if (p.hawanSamagriPrice !== undefined && p.hawanSamagriPrice !== null) setPanditHawanKitPrice(String(p.hawanSamagriPrice));
       if (p.hawanSamagriIncluded !== undefined) setPanditHawanKitIncluded(p.hawanSamagriIncluded);
       if (p.languagesTradition) setPanditLanguages(p.languagesTradition);
       if (p.supportedCeremonies && Array.isArray(p.supportedCeremonies)) setPanditCeremonies(p.supportedCeremonies);
     } else {
-      if (item.pricing) setPricing(String(item.pricing));
+      if (item.pricing !== undefined && item.pricing !== null) setPricing(String(item.pricing));
       if (item.pricingUnit) setPricingUnit(item.pricingUnit);
     }
   };
@@ -380,6 +480,57 @@ export default function EditServiceScreen() {
     } else {
       setSupportedCelebrations([...supportedCelebrations, celebId]);
     }
+  };
+
+  const handlePickPhoto = async (source: 'gallery' | 'camera') => {
+    try {
+      setUploadingPhoto(true);
+      const session = await PartnerDatabase.getSession();
+      const url = await pickAndUploadPhoto(source, session?.token);
+      if (url && !images.includes(url)) {
+        setImages((prev) => [...prev, url]);
+      }
+    } catch (e: any) {
+      setAlertConfig({
+        visible: true,
+        type: 'error',
+        title: 'Photo Upload Failed',
+        message: e?.message || 'Unable to upload photo right now.',
+      });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleAddPackageItem = () => {
+    if (!pkgName.trim() || !pkgPrice.trim()) {
+      setAlertConfig({
+        visible: true,
+        type: 'warning',
+        title: 'Package Info Needed',
+        message: 'Please enter package name and price.',
+      });
+      return;
+    }
+    const numPrice = parseFloat(pkgPrice);
+    if (!Number.isFinite(numPrice) || numPrice <= 0) {
+      setAlertConfig({ visible: true, type: 'warning', title: 'Invalid Price', message: 'Package price must be > ₹0.' });
+      return;
+    }
+    setPackages((prev) => [
+      ...prev,
+      {
+        name: pkgName.trim(),
+        guests: parseInt(pkgGuests, 10) || 100,
+        price: numPrice,
+        description: pkgDesc.trim() || undefined,
+      },
+    ]);
+    setPkgName('');
+    setPkgGuests('');
+    setPkgPrice('');
+    setPkgDesc('');
+    setShowPackageForm(false);
   };
 
   const handleAddAddon = () => {
@@ -469,6 +620,26 @@ export default function EditServiceScreen() {
       return;
     }
 
+    if (!city.trim() || !location.trim()) {
+      setAlertConfig({
+        visible: true,
+        type: 'warning',
+        title: 'City & Address Required',
+        message: 'Please enter both City and Street Address / Area.',
+      });
+      return;
+    }
+
+    if (images.length === 0) {
+      setAlertConfig({
+        visible: true,
+        type: 'warning',
+        title: 'Real Photo Required 📸',
+        message: 'Please upload or keep at least 1 real photo for this listing.',
+      });
+      return;
+    }
+
     let effectivePricing = 0;
     let finalBaseHallPrice: number | undefined = undefined;
     let finalPricePerPlateVeg: number | undefined = undefined;
@@ -477,56 +648,117 @@ export default function EditServiceScreen() {
     let finalMaxGuests = 1000;
 
     if (catType === 'VENUE') {
-      finalBaseHallPrice = baseHallPrice ? parseFloat(baseHallPrice) : 25000;
-      finalPricePerPlateVeg = pricePerPlateVeg ? parseFloat(pricePerPlateVeg) : 750;
-      finalPricePerPlateNonVeg = pricePerPlateNonVeg ? parseFloat(pricePerPlateNonVeg) : 1050;
-      finalMinGuests = parseInt(minGuests) || 50;
-      finalMaxGuests = parseInt(maxGuests) || 500;
-      effectivePricing = finalBaseHallPrice > 0 ? finalBaseHallPrice : finalPricePerPlateVeg * finalMinGuests;
+      const parsedHall = baseHallPrice ? parseFloat(baseHallPrice) : 0;
+      const parsedVeg = pricePerPlateVeg ? parseFloat(pricePerPlateVeg) : 0;
+      const parsedNonVeg = pricePerPlateNonVeg ? parseFloat(pricePerPlateNonVeg) : 0;
+      finalMinGuests = Math.max(1, parseInt(minGuests, 10) || 50);
+      finalMaxGuests = Math.max(finalMinGuests, parseInt(maxGuests, 10) || 500);
+      if (venueBookingMode === 'FULL_VENUE') {
+        finalBaseHallPrice = parsedHall;
+        finalPricePerPlateVeg = 0;
+        finalPricePerPlateNonVeg = 0;
+        effectivePricing = finalBaseHallPrice;
+      } else if (venueBookingMode === 'PER_PLATE') {
+        finalBaseHallPrice = hallIncludedWithPlates ? 0 : parsedHall;
+        finalPricePerPlateVeg = parsedVeg;
+        finalPricePerPlateNonVeg = parsedNonVeg;
+        effectivePricing = (finalPricePerPlateVeg || finalPricePerPlateNonVeg) * finalMinGuests + finalBaseHallPrice;
+      } else {
+        finalBaseHallPrice = parsedHall;
+        finalPricePerPlateVeg = parsedVeg;
+        finalPricePerPlateNonVeg = parsedNonVeg;
+        effectivePricing = finalBaseHallPrice > 0
+          ? finalBaseHallPrice
+          : (finalPricePerPlateVeg || finalPricePerPlateNonVeg) * finalMinGuests;
+      }
+    } else if (catType === 'RESTAURANT') {
+      finalPricePerPlateVeg = restroPerHeadVeg ? parseFloat(restroPerHeadVeg) : 0;
+      finalPricePerPlateNonVeg = restroPerHeadNonVeg ? parseFloat(restroPerHeadNonVeg) : 0;
+      finalMinGuests = 1;
+      finalMaxGuests = parseInt(restroSeatingCapacity, 10) || 100;
+      effectivePricing = restroMinBill ? parseFloat(restroMinBill) : 0;
+      finalBaseHallPrice = 0;
     } else if (catType === 'CATERING') {
-      finalPricePerPlateVeg = parseFloat(cateringVegPlate) || 650;
-      finalPricePerPlateNonVeg = cateringNonVegPlate ? parseFloat(cateringNonVegPlate) : 850;
-      finalMinGuests = parseInt(cateringMinGuests) || 50;
-      finalMaxGuests = parseInt(cateringMaxGuests) || 2000;
-      effectivePricing = finalPricePerPlateVeg * finalMinGuests;
+      finalPricePerPlateVeg = cateringVegPlate ? parseFloat(cateringVegPlate) : 0;
+      finalPricePerPlateNonVeg = cateringNonVegPlate ? parseFloat(cateringNonVegPlate) : 0;
+      finalMinGuests = Math.max(1, parseInt(cateringMinGuests, 10) || 50);
+      finalMaxGuests = Math.max(finalMinGuests, parseInt(cateringMaxGuests, 10) || 2000);
+      effectivePricing = (finalPricePerPlateVeg || finalPricePerPlateNonVeg) * finalMinGuests;
       finalBaseHallPrice = 0;
     } else if (catType === 'PHOTOGRAPHY') {
-      effectivePricing = parseFloat(photoBasePrice) || 35000;
+      effectivePricing = photoBasePrice ? parseFloat(photoBasePrice) : 0;
       finalBaseHallPrice = 0;
     } else if (catType === 'DJ_MUSIC') {
-      effectivePricing = parseFloat(djBasePrice) || 15000;
+      effectivePricing = djBasePrice ? parseFloat(djBasePrice) : 0;
       finalBaseHallPrice = 0;
     } else if (catType === 'DECORATION') {
-      effectivePricing = parseFloat(decorBasePrice) || 25000;
+      effectivePricing = decorBasePrice ? parseFloat(decorBasePrice) : 0;
       finalBaseHallPrice = 0;
     } else if (catType === 'MAKEUP') {
-      effectivePricing = parseFloat(makeupBridalPrice) || 15000;
+      effectivePricing = makeupBridalPrice ? parseFloat(makeupBridalPrice) : 0;
       finalBaseHallPrice = 0;
     } else if (catType === 'PRIEST_PANDIT') {
-      effectivePricing = parseFloat(panditDakshina) || 5100;
+      effectivePricing = panditDakshina ? parseFloat(panditDakshina) : 0;
       finalBaseHallPrice = 0;
     } else {
-      effectivePricing = parseFloat(pricing) || 10000;
+      effectivePricing = pricing ? parseFloat(pricing) : 0;
       finalBaseHallPrice = 0;
+    }
+
+    if (!Number.isFinite(effectivePricing) || effectivePricing <= 0) {
+      setAlertConfig({
+        visible: true,
+        type: 'warning',
+        title: 'Valid Pricing Required',
+        message: 'Please provide a valid positive price or plate rate for this service.',
+      });
+      return;
     }
 
     setSubmitting(true);
     try {
       const session = await PartnerDatabase.getSession();
 
+      const cleanFeatures = featuresText
+        .split(',')
+        .map((f: string) => f.trim())
+        .filter(Boolean);
+
+      const submittedCategory = category.trim().toUpperCase() || catType;
+      const numOrZero = (s: string) => {
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? n : 0;
+      };
+      const intOrZero = (s: string) => {
+        const n = parseInt(s, 10);
+        return Number.isFinite(n) ? n : 0;
+      };
+
       const amenitiesPolicy: VenueAmenitiesPolicy = {
-        categoryType: catType,
+        categoryType: submittedCategory,
+        subCategory: subCategory.trim() || undefined,
+        tags: tagsList,
+        features: cleanFeatures,
+        venueBookingMode: catType === 'VENUE' ? venueBookingMode : undefined,
+        hallIncludedWithPlates: catType === 'VENUE' ? hallIncludedWithPlates : undefined,
         parkingType: valetAvailable ? 'Valet & Dedicated Parking' : 'Dedicated Parking Lot',
-        parkingCapacityCars: parseInt(parkingCars) || 100,
-        parkingCapacityBikes: parseInt(parkingBikes) || 200,
+        parkingCapacityCars: intOrZero(parkingCars),
+        parkingCapacityBikes: intOrZero(parkingBikes),
         valetAvailable,
         centralAc,
         powerBackup,
-        bridalRoomsCount: parseInt(bridalRooms) || 2,
-        guestRoomsCount: parseInt(guestRooms) || 4,
+        bridalRoomsCount: intOrZero(bridalRooms),
+        guestRoomsCount: intOrZero(guestRooms),
         djCutoffTime,
         outsideDecoratorAllowed,
         cctvSecurity,
+        restroSeatingCapacity: intOrZero(restroSeatingCapacity),
+        restroMinBill: numOrZero(restroMinBill),
+        restroHasPrivateCabin,
+        restroHasAcDining,
+        restroHasRooftop,
+        restroHasBarMocktail,
+        restroHasDjSound,
         cuisines: cateringCuisines,
         setupTypes: [
           cateringBuffetSetup ? 'Royal Buffet Setup' : '',
@@ -536,7 +768,7 @@ export default function EditServiceScreen() {
         ].filter(Boolean),
         minDiningGuests: finalMinGuests,
         deliverablesPhoto: {
-          albumPages: parseInt(photoAlbumPages) || 40,
+          albumPages: intOrZero(photoAlbumPages),
           has4kTeaser: photoHas4KTeaser,
           hasFullFilm: photoHasFullFilm,
           hasDrone: photoHasDrone,
@@ -544,24 +776,24 @@ export default function EditServiceScreen() {
           hasRawFiles: photoHasRawFiles,
         },
         teamSizePhoto: photoTeamSize,
-        deliveryWeeksPhoto: parseInt(photoDeliveryWeeks) || 3,
+        deliveryWeeksPhoto: intOrZero(photoDeliveryWeeks),
         soundSetupTier: djSoundTier,
-        eventHoursDJ: parseInt(djIncludedHours) || 4,
+        eventHoursDJ: intOrZero(djIncludedHours),
         specialFxRates: {
-          coldPyroPrice: parseFloat(djColdPyroPrice) || 4000,
-          dryIcePrice: parseFloat(djDryIcePrice) || 5000,
-          ledFloorPrice: parseFloat(djLedFloorPrice) || 12000,
-          dholTeamPrice: parseFloat(djDholTeamPrice) || 5000,
+          coldPyroPrice: numOrZero(djColdPyroPrice),
+          dryIcePrice: numOrZero(djDryIcePrice),
+          ledFloorPrice: numOrZero(djLedFloorPrice),
+          dholTeamPrice: numOrZero(djDholTeamPrice),
         },
         floralType: decorFloralType,
         stageDimensions: decorStageDimensions,
         hasCustomNeonSign: decorHasNeonSign,
         makeupTechnique,
         isDoorstepAvailable: makeupDoorstepAvailable,
-        familyMakeupRatePerPerson: parseFloat(makeupFamilyRatePerPerson) || 2500,
+        familyMakeupRatePerPerson: numOrZero(makeupFamilyRatePerPerson),
         supportedCeremonies: panditCeremonies,
         hawanSamagriIncluded: panditHawanKitIncluded,
-        hawanSamagriPrice: parseFloat(panditHawanKitPrice) || 2500,
+        hawanSamagriPrice: numOrZero(panditHawanKitPrice),
         languagesTradition: panditLanguages,
       };
 
@@ -569,8 +801,10 @@ export default function EditServiceScreen() {
 
       const payload = {
         name: name.trim(),
-        category: catType,
+        category: submittedCategory,
         subCategory: subCategory.trim() || undefined,
+        tags: tagsList,
+        features: cleanFeatures,
         description: description.trim(),
         pricing: effectivePricing,
         pricingUnit: catType === 'CATERING' ? 'PER_PLATE' : (catType === 'VENUE' ? 'PER_EVENT' : pricingUnit),
@@ -584,39 +818,56 @@ export default function EditServiceScreen() {
         minGuests: finalMinGuests,
         maxGuests: finalMaxGuests,
         capacity: finalMaxGuests,
-        city: city.trim() || 'Patna',
-        availableCities: citiesList.length > 0 ? citiesList : [city.trim() || 'Patna'],
-        location: location.trim() || city.trim() || 'Patna',
+        city: city.trim(),
+        availableCities: citiesList.length > 0 ? citiesList : [city.trim()],
+        location: location.trim(),
         mapUrl: mapUrl.trim() || (latitude && longitude ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}` : undefined),
         latitude: latitude ? parseFloat(latitude) : undefined,
         longitude: longitude ? parseFloat(longitude) : undefined,
         supportedCelebrations,
+        celebrationPricing: (() => {
+          const m: Record<string, any> = {};
+          Object.entries(celebrationPricing).forEach(([k, v]) => {
+            m[k] = {
+              baseHallPrice: submittedCategory === 'VENUE' && v.baseHallPrice ? parseFloat(v.baseHallPrice) : undefined,
+              pricePerPlateVeg: (submittedCategory === 'VENUE' || submittedCategory === 'CATERING') && v.pricePerPlateVeg ? parseFloat(v.pricePerPlateVeg) : undefined,
+              pricePerPlateNonVeg: (submittedCategory === 'VENUE' || submittedCategory === 'CATERING') && v.pricePerPlateNonVeg ? parseFloat(v.pricePerPlateNonVeg) : undefined,
+            };
+          });
+          return m;
+        })(),
         amenitiesPolicy,
         addOnServices,
+        packages,
+        images,
       };
 
-      if (session?.token && id) {
-        try {
-          const res = await fetch(`${PARTNER_API}/services/${id}`, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.token}`,
-            },
-            body: JSON.stringify(payload),
-          });
-          const json = await res.json();
-        } catch (apiErr) {
-          console.warn('Backend service update notice:', apiErr);
-        }
+      if (!session?.token || !id) {
+        throw new Error('Authentication session missing. Please sign in again.');
+      }
+
+      const res = await fetch(`${PARTNER_API}/services/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `Failed to save service changes (HTTP ${res.status}).`);
       }
 
       if (service) {
         const updatedItem: PartnerServiceItem = {
           ...service,
+          ...(json.data || {}),
           name: payload.name,
           category: payload.category,
           subCategory: payload.subCategory,
+          tags: payload.tags,
+          features: payload.features,
           description: payload.description,
           pricing: payload.pricing,
           pricingUnit: payload.pricingUnit,
@@ -629,8 +880,11 @@ export default function EditServiceScreen() {
           city: payload.city,
           location: payload.location,
           supportedCelebrations: payload.supportedCelebrations,
+          celebrationPricing: payload.celebrationPricing,
           amenitiesPolicy: payload.amenitiesPolicy,
           addOnServices: payload.addOnServices,
+          packages: payload.packages,
+          images: payload.images,
           isActive: payload.isActive,
         };
         await PartnerDatabase.updateService(updatedItem);
@@ -696,10 +950,17 @@ export default function EditServiceScreen() {
           />
         </View>
 
-        {/* Category Indicator */}
-        <Text style={styles.sectionHeader}>Category: {CATEGORIES.find((c) => c.id === catType)?.label || catType}</Text>
+        {/* Category, Sub-Category & Tags Classification */}
+        <PartnerClassificationSection
+          category={category}
+          subCategory={subCategory}
+          tags={tagsList}
+          onCategoryChange={setCategory}
+          onSubCategoryChange={setSubCategory}
+          onTagsChange={setTagsList}
+        />
 
-        {/* Service Name & Sub-Category */}
+        {/* Service Name & Highlights */}
         <Text style={styles.label}>Service Name *</Text>
         <TextInput
           style={styles.input}
@@ -709,34 +970,264 @@ export default function EditServiceScreen() {
           placeholderTextColor="#64748b"
         />
 
-        <Text style={styles.label}>Sub-Category / Theme</Text>
+        <Text style={styles.label}>Key Features / Amenities (comma-separated)</Text>
         <TextInput
           style={styles.input}
-          value={subCategory}
-          onChangeText={setSubCategory}
-          placeholder="Specialization"
+          value={featuresText}
+          onChangeText={setFeaturesText}
+          placeholder="e.g. Centralized AC, Valet Parking, Bridal Suite"
           placeholderTextColor="#64748b"
         />
+
+        {/* Service Photos & Gallery Manager */}
+        <Text style={[styles.sectionHeader, { marginTop: 18 }]}>Service Photos &amp; Media *</Text>
+        <Text style={styles.sectionSub}>Upload real venue or portfolio photos ({images.length} uploaded)</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+          {images.length === 0 ? (
+            <View style={{ width: 220, height: 110, borderRadius: 12, backgroundColor: '#1e293b', alignItems: 'center', justifyContent: 'center', borderStyle: 'dashed', borderWidth: 1, borderColor: '#475569', padding: 12 }}>
+              <Camera size={22} color="#64748b" />
+              <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '700', textAlign: 'center', marginTop: 6 }}>
+                No photos uploaded yet
+              </Text>
+            </View>
+          ) : (
+            images.map((imgUri, idx) => (
+              <View key={idx} style={{ width: 120, height: 95, borderRadius: 12, overflow: 'hidden', marginRight: 10, position: 'relative', borderWidth: 1, borderColor: '#334155' }}>
+                <Image source={{ uri: resolvePhotoUri(imgUri) }} style={{ width: '100%', height: '100%' }} />
+                <TouchableOpacity
+                  style={{ position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(220,38,38,0.9)', alignItems: 'center', justifyContent: 'center' }}
+                  onPress={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  <X size={12} color="#ffffff" />
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </ScrollView>
+
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+          <TouchableOpacity
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#1d4ed8', paddingVertical: 11, borderRadius: 12 }}
+            onPress={() => handlePickPhoto('gallery')}
+            disabled={uploadingPhoto}
+          >
+            {uploadingPhoto ? <ActivityIndicator size="small" color="#ffffff" /> : (
+              <>
+                <ImageIcon size={16} color="#ffffff" />
+                <Text style={{ color: '#ffffff', fontSize: 12.5, fontWeight: '700' }}>Upload from Gallery</Text>
+              </>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#0f172a', borderWidth: 1, borderColor: '#38bdf8', paddingVertical: 11, borderRadius: 12 }}
+            onPress={() => handlePickPhoto('camera')}
+            disabled={uploadingPhoto}
+          >
+            <Camera size={16} color="#38bdf8" />
+            <Text style={{ color: '#38bdf8', fontSize: 12.5, fontWeight: '700' }}>Take Photo</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            placeholder="Or paste Photo URL (https://...)"
+            placeholderTextColor="#64748b"
+            value={customImageUrl}
+            onChangeText={setCustomImageUrl}
+            autoCapitalize="none"
+          />
+          <TouchableOpacity
+            style={{ backgroundColor: '#2563eb', paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center' }}
+            onPress={() => {
+              const t = customImageUrl.trim();
+              if (!t) return;
+              if (!images.includes(t)) setImages((prev) => [...prev, t]);
+              setCustomImageUrl('');
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>Add URL</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Supported Celebrations */}
+        <Text style={[styles.sectionHeader, { marginTop: 14 }]}>Supported Celebration Types *</Text>
+        <Text style={styles.sectionSub}>Select the events where this service is applicable</Text>
+        <View style={styles.celebrationGrid}>
+          {CELEBRATION_TYPES.map((celeb) => {
+            const isSelected = supportedCelebrations.includes(celeb.id);
+            return (
+              <TouchableOpacity
+                key={celeb.id}
+                style={[styles.celebChip, isSelected && styles.celebChipSelected]}
+                onPress={() => handleToggleCelebration(celeb.id)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.celebChipText, isSelected && styles.celebChipTextSelected]}>
+                  {celeb.label}
+                </Text>
+                {isSelected && <CheckCircle2 size={14} color="#38bdf8" style={{ marginLeft: 6 }} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Celebration Pricing Matrix Accordion */}
+        <View style={{ marginTop: 6, marginBottom: 12 }}>
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#1e293b',
+              padding: 14,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: showCelebPricingMatrix ? '#38bdf8' : '#334155',
+            }}
+            onPress={() => setShowCelebPricingMatrix(!showCelebPricingMatrix)}
+            activeOpacity={0.8}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Sparkles size={18} color="#38bdf8" />
+              <View>
+                <Text style={{ color: '#f8fafc', fontSize: 13, fontWeight: '700' }}>
+                  Custom Rates by Celebration (Matrix)
+                </Text>
+                <Text style={{ color: '#94a3b8', fontSize: 11 }}>
+                  Charge different base & plate rates for Weddings vs Birthdays
+                </Text>
+              </View>
+            </View>
+            {showCelebPricingMatrix ? <ChevronUp size={18} color="#94a3b8" /> : <ChevronDown size={18} color="#94a3b8" />}
+          </TouchableOpacity>
+
+          {showCelebPricingMatrix && (
+            <View style={{ marginTop: 10, gap: 10 }}>
+              {supportedCelebrations.map((celebId) => {
+                const celebInfo = CELEBRATION_TYPES.find((c) => c.id === celebId);
+                const pricing = celebrationPricing[celebId] || {};
+                return (
+                  <View key={celebId} style={{ backgroundColor: '#0f172a', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#334155' }}>
+                    <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '800', marginBottom: 8 }}>
+                      {celebInfo?.label || celebId}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#94a3b8', fontSize: 10, fontWeight: '600', marginBottom: 4 }}>
+                          Base Rate (₹)
+                        </Text>
+                        <TextInput
+                          style={[styles.input, { height: 38, fontSize: 12 }]}
+                          placeholder="25000"
+                          placeholderTextColor="#475569"
+                          keyboardType="numeric"
+                          value={pricing.baseHallPrice || ''}
+                          onChangeText={(v) => updateCelebPrice(celebId, 'baseHallPrice', v)}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#94a3b8', fontSize: 10, fontWeight: '600', marginBottom: 4 }}>
+                          Veg Plate (₹)
+                        </Text>
+                        <TextInput
+                          style={[styles.input, { height: 38, fontSize: 12 }]}
+                          placeholder="750"
+                          placeholderTextColor="#475569"
+                          keyboardType="numeric"
+                          value={pricing.pricePerPlateVeg || ''}
+                          onChangeText={(v) => updateCelebPrice(celebId, 'pricePerPlateVeg', v)}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#94a3b8', fontSize: 10, fontWeight: '600', marginBottom: 4 }}>
+                          Non-Veg (₹)
+                        </Text>
+                        <TextInput
+                          style={[styles.input, { height: 38, fontSize: 12 }]}
+                          placeholder="1050"
+                          placeholderTextColor="#475569"
+                          keyboardType="numeric"
+                          value={pricing.pricePerPlateNonVeg || ''}
+                          onChangeText={(v) => updateCelebPrice(celebId, 'pricePerPlateNonVeg', v)}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
 
         {/* --- 1. VENUE FORM --- */}
         {catType === 'VENUE' && (
           <View style={styles.categoryCard}>
             <View style={styles.categoryCardHeader}>
               <Car size={18} color="#38bdf8" />
-              <Text style={styles.categoryCardTitle}>Banquet & Venue Rates & Capacity</Text>
+              <Text style={styles.categoryCardTitle}>Banquet & Venue Booking Mode & Rates</Text>
             </View>
 
+            <Text style={styles.label}>How Can Customers Book This Venue? *</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+              {([
+                { id: 'PER_PLATE', label: '🍽️ Per Plate', sub: 'Per-plate rate' },
+                { id: 'FULL_VENUE', label: '🏛️ Full Venue', sub: 'Hall/day only' },
+                { id: 'BOTH', label: '⚡ Both Modes', sub: 'Customer picks' },
+              ] as const).map((m) => {
+                const active = venueBookingMode === m.id;
+                return (
+                  <TouchableOpacity
+                    key={m.id}
+                    onPress={() => {
+                      setVenueBookingMode(m.id);
+                      if (m.id === 'PER_PLATE') setHallIncludedWithPlates(true);
+                    }}
+                    style={[
+                      styles.toggleChip,
+                      {
+                        flex: 1,
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        paddingVertical: 10,
+                        borderRadius: 12,
+                      },
+                      active && styles.toggleChipActive,
+                    ]}
+                  >
+                    <Text style={[styles.toggleChipText, active && styles.toggleChipTextActive]}>{m.label}</Text>
+                    <Text style={{ fontSize: 9.5, color: active ? '#bae6fd' : '#64748b', marginTop: 2 }}>{m.sub}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {venueBookingMode !== 'FULL_VENUE' && (
+              <TouchableOpacity
+                style={[styles.toggleChip, { marginBottom: 12, alignSelf: 'flex-start' }, hallIncludedWithPlates && styles.toggleChipActive]}
+                onPress={() => setHallIncludedWithPlates(!hallIncludedWithPlates)}
+              >
+                <Text style={[styles.toggleChipText, hallIncludedWithPlates && styles.toggleChipTextActive]}>
+                  {hallIncludedWithPlates ? '✓ Hall Included FREE with Per-Plate Booking' : '+ Hall Rental Charged Extra with Plates'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <View style={styles.row}>
+              {(venueBookingMode !== 'PER_PLATE' || !hallIncludedWithPlates) && (
+                <View style={{ flex: 1, marginRight: 10 }}>
+                  <Text style={styles.label}>
+                    {venueBookingMode === 'FULL_VENUE' ? 'Full Venue Rental (₹/day) *' : 'Base Hall Rental (₹)'}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={baseHallPrice}
+                    onChangeText={setBaseHallPrice}
+                  />
+                </View>
+              )}
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Base Hall Rental (₹) *</Text>
-                <TextInput
-                  style={styles.input}
-                  keyboardType="numeric"
-                  value={baseHallPrice}
-                  onChangeText={setBaseHallPrice}
-                />
-              </View>
-              <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={styles.label}>Max Guest Capacity *</Text>
                 <TextInput
                   style={styles.input}
@@ -750,25 +1241,37 @@ export default function EditServiceScreen() {
               </View>
             </View>
 
-            <View style={[styles.row, { marginTop: 10 }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: '#4ade80' }]}>🟢 Veg Plate Cost (₹)</Text>
-                <TextInput
-                  style={styles.input}
-                  keyboardType="numeric"
-                  value={pricePerPlateVeg}
-                  onChangeText={setPricePerPlateVeg}
-                />
+            {venueBookingMode !== 'FULL_VENUE' && (
+              <View style={[styles.row, { marginTop: 10 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { color: '#4ade80' }]}>🟢 Veg Plate Cost (₹) *</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={pricePerPlateVeg}
+                    onChangeText={setPricePerPlateVeg}
+                  />
+                </View>
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={[styles.label, { color: '#f87171' }]}>🔴 Non-Veg Plate Cost (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={pricePerPlateNonVeg}
+                    onChangeText={setPricePerPlateNonVeg}
+                  />
+                </View>
               </View>
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={[styles.label, { color: '#f87171' }]}>🔴 Non-Veg Plate Cost (₹)</Text>
-                <TextInput
-                  style={styles.input}
-                  keyboardType="numeric"
-                  value={pricePerPlateNonVeg}
-                  onChangeText={setPricePerPlateNonVeg}
-                />
-              </View>
+            )}
+
+            <View style={{ marginTop: 10 }}>
+              <Text style={styles.label}>Minimum Guests / Plates Required *</Text>
+              <TextInput
+                style={styles.input}
+                keyboardType="numeric"
+                value={minGuests}
+                onChangeText={setMinGuests}
+              />
             </View>
 
             <Text style={[styles.label, { marginTop: 14 }]}>Venue Amenities</Text>
@@ -799,6 +1302,50 @@ export default function EditServiceScreen() {
                 <Text style={[styles.toggleChipText, cctvSecurity && styles.toggleChipTextActive]}>
                   CCTV Security {cctvSecurity ? '✓' : ''}
                 </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* --- 1.5 RESTAURANT FORM --- */}
+        {catType === 'RESTAURANT' && (
+          <View style={styles.categoryCard}>
+            <View style={styles.categoryCardHeader}>
+              <Utensils size={18} color="#fb923c" />
+              <Text style={styles.categoryCardTitle}>Restaurant &amp; Dining Setup</Text>
+            </View>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Min Booking Spend (₹) *</Text>
+                <TextInput style={styles.input} keyboardType="numeric" value={restroMinBill} onChangeText={setRestroMinBill} />
+              </View>
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={styles.label}>Seating Capacity</Text>
+                <TextInput style={styles.input} keyboardType="numeric" value={restroSeatingCapacity} onChangeText={setRestroSeatingCapacity} />
+              </View>
+            </View>
+            <View style={[styles.row, { marginTop: 10 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: '#4ade80' }]}>Veg Dining / Plate (₹)</Text>
+                <TextInput style={styles.input} keyboardType="numeric" value={restroPerHeadVeg} onChangeText={setRestroPerHeadVeg} />
+              </View>
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={[styles.label, { color: '#f87171' }]}>Non-Veg / Plate (₹)</Text>
+                <TextInput style={styles.input} keyboardType="numeric" value={restroPerHeadNonVeg} onChangeText={setRestroPerHeadNonVeg} />
+              </View>
+            </View>
+            <View style={[styles.toggleChipsWrap, { marginTop: 12 }]}>
+              <TouchableOpacity style={[styles.toggleChip, restroHasAcDining && styles.toggleChipActive]} onPress={() => setRestroHasAcDining(!restroHasAcDining)}>
+                <Text style={[styles.toggleChipText, restroHasAcDining && styles.toggleChipTextActive]}>AC Dining {restroHasAcDining ? '✓' : ''}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.toggleChip, restroHasRooftop && styles.toggleChipActive]} onPress={() => setRestroHasRooftop(!restroHasRooftop)}>
+                <Text style={[styles.toggleChipText, restroHasRooftop && styles.toggleChipTextActive]}>Rooftop {restroHasRooftop ? '✓' : ''}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.toggleChip, restroHasPrivateCabin && styles.toggleChipActive]} onPress={() => setRestroHasPrivateCabin(!restroHasPrivateCabin)}>
+                <Text style={[styles.toggleChipText, restroHasPrivateCabin && styles.toggleChipTextActive]}>Private Cabin {restroHasPrivateCabin ? '✓' : ''}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.toggleChip, restroHasBarMocktail && styles.toggleChipActive]} onPress={() => setRestroHasBarMocktail(!restroHasBarMocktail)}>
+                <Text style={[styles.toggleChipText, restroHasBarMocktail && styles.toggleChipTextActive]}>Mocktail Bar {restroHasBarMocktail ? '✓' : ''}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1113,6 +1660,48 @@ export default function EditServiceScreen() {
           )}
         </TouchableOpacity>
 
+        {/* Packages Manager */}
+        <View style={styles.packageHeaderRow}>
+          <Text style={styles.sectionHeader}>Fixed Celebration Packages ({packages.length})</Text>
+          <TouchableOpacity
+            style={styles.addPkgBtn}
+            onPress={() => setShowPackageForm(!showPackageForm)}
+            activeOpacity={0.8}
+          >
+            <Plus size={14} color="#38bdf8" />
+            <Text style={styles.addPkgBtnText}>{showPackageForm ? 'Close' : 'Add Package'}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {packages.map((pkg, pIdx) => (
+          <View key={pIdx} style={styles.packageCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pkgTitle}>{pkg.name}</Text>
+              <Text style={styles.pkgSub}>
+                ₹{Number(pkg.price || 0).toLocaleString('en-IN')} • Up to {pkg.guests || 100} Guests
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setPackages((prev) => prev.filter((_, i) => i !== pIdx))} style={styles.removePkgBtn}>
+              <Trash2 size={16} color="#f43f5e" />
+            </TouchableOpacity>
+          </View>
+        ))}
+
+        {showPackageForm && (
+          <View style={styles.newPkgBox}>
+            <Text style={styles.newPkgTitle}>New Celebration Package</Text>
+            <TextInput style={styles.input} placeholder="Package Name *" placeholderTextColor="#64748b" value={pkgName} onChangeText={setPkgName} />
+            <View style={[styles.row, { marginTop: 8 }]}>
+              <TextInput style={[styles.input, { flex: 1, marginRight: 8 }]} placeholder="Price (₹) *" placeholderTextColor="#64748b" keyboardType="numeric" value={pkgPrice} onChangeText={setPkgPrice} />
+              <TextInput style={[styles.input, { flex: 1 }]} placeholder="Max Guests" placeholderTextColor="#64748b" keyboardType="numeric" value={pkgGuests} onChangeText={setPkgGuests} />
+            </View>
+            <TextInput style={[styles.input, { marginTop: 8 }]} placeholder="Brief inclusions" placeholderTextColor="#64748b" value={pkgDesc} onChangeText={setPkgDesc} />
+            <TouchableOpacity style={styles.savePkgBtn} onPress={handleAddPackageItem} activeOpacity={0.85}>
+              <Text style={styles.savePkgBtnText}>Save Package</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Add-on Services */}
         <View style={styles.packageHeaderRow}>
           <Text style={styles.sectionHeader}>Add-on Services</Text>
@@ -1240,6 +1829,7 @@ const styles = StyleSheet.create({
   activeBannerTitle: { fontSize: 14, fontWeight: '800', color: '#ffffff' },
   activeBannerSub: { fontSize: 11, color: '#94a3b8', marginTop: 2 },
   sectionHeader: { fontSize: 15, fontWeight: '800', color: '#f8fafc', marginTop: 18, marginBottom: 4 },
+  sectionSub: { fontSize: 12, color: '#64748b', marginBottom: 12 },
   label: { fontSize: 12, fontWeight: '700', color: '#94a3b8', marginBottom: 6, marginTop: 12 },
   input: {
     backgroundColor: '#0d1117',
@@ -1385,4 +1975,21 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   submitBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
+  celebrationGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 12 },
+  celebChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0d1117',
+    borderWidth: 1,
+    borderColor: '#1e293b',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  celebChipSelected: {
+    backgroundColor: '#0b192e',
+    borderColor: '#38bdf8',
+  },
+  celebChipText: { fontSize: 12, fontWeight: '600', color: '#94a3b8' },
+  celebChipTextSelected: { color: '#38bdf8', fontWeight: '700' },
 });

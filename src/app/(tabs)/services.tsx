@@ -9,8 +9,10 @@ import {
   RefreshControl,
   StatusBar,
   BackHandler,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { resolvePhotoUri } from '../../utils/photo';
 import {
   Plus,
   Layers,
@@ -244,6 +246,12 @@ export default function ServicesScreen() {
                 }
               >
                 <View style={styles.cardHeader}>
+                  {Boolean(item.images && item.images.length > 0) && (
+                    <Image
+                      source={{ uri: resolvePhotoUri(item.images[0]) }}
+                      style={styles.serviceThumb}
+                    />
+                  )}
                   <View style={styles.cardHeaderLeft}>
                     <Text style={styles.serviceName}>{item.name}</Text>
                     <View style={styles.categoryBadge}>
@@ -413,6 +421,13 @@ const styles = StyleSheet.create({
     borderColor: '#1e293b',
     padding: 16,
     marginBottom: 14,
+  },
+  serviceThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    marginRight: 12,
+    backgroundColor: '#1e293b',
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   cardHeaderLeft: { flex: 1 },

@@ -121,6 +121,7 @@ export default function NotificationsScreen() {
   };
 
   const markAllRead = async () => {
+    const unread = notifications.filter((n) => !n.isRead);
     const updated = notifications.map((n) => ({ ...n, isRead: true }));
     setNotifications(updated);
     await PartnerDatabase.saveNotifications(updated);
@@ -128,12 +129,14 @@ export default function NotificationsScreen() {
     try {
       const session = await PartnerDatabase.getSession();
       if (session?.token) {
-        for (const item of notifications.filter((n) => !n.isRead)) {
-          fetch(`${PARTNER_API}/notifications/${item.id}/read`, {
-            method: 'PUT',
-            headers: { Authorization: `Bearer ${session.token}` },
-          }).catch(() => {});
-        }
+        await Promise.all(
+          unread.map((item) =>
+            fetch(`${PARTNER_API}/notifications/${item.id}/read`, {
+              method: 'PUT',
+              headers: { Authorization: `Bearer ${session.token}` },
+            }).catch(() => null)
+          )
+        );
       }
     } catch (e) {}
 

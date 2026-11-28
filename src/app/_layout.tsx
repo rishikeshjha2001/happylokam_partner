@@ -27,6 +27,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="notifications" />
         <Stack.Screen name="kyc" />
+        <Stack.Screen name="payouts" />
         <Stack.Screen name="referrals" />
         <Stack.Screen name="add-service" />
         <Stack.Screen name="service-details" />

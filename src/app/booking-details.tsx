@@ -53,6 +53,7 @@ export default function BookingDetailsScreen() {
 
   const params = useLocalSearchParams();
   const [booking, setBooking] = useState<PartnerBooking | null>(null);
+  const [loadingBooking, setLoadingBooking] = useState(true);
   const [otpModalVisible, setOtpModalVisible] = useState(false);
   const [checkInModalVisible, setCheckInModalVisible] = useState(false);
   const [checkInCodeInput, setCheckInCodeInput] = useState('');
@@ -74,47 +75,86 @@ export default function BookingDetailsScreen() {
 
   useEffect(() => {
     (async () => {
-      const bookings = await PartnerDatabase.getBookings();
-      const target = bookings.find((b) => b.id === params.id) || null;
-      if (target) {
-        setBooking(target);
-      }
-      // Also fetch fresh from API
       try {
+        const bookings = await PartnerDatabase.getBookings();
+        const target = bookings.find((b) => b.id === params.id) || null;
+        if (target) {
+          setBooking(target);
+        }
         const session = await PartnerDatabase.getSession();
         if (session?.token && params.id) {
           const res = await fetch(`${PARTNER_API}/bookings/${params.id}`, {
-            headers: { Authorization: `Bearer ${session.token}` }
+            headers: { Authorization: `Bearer ${session.token}` },
           });
-          const json = await res.json();
-          if (json.success && json.data) {
+          const json = await res.json().catch(() => null);
+          if (json?.success && json?.data) {
             setBooking(json.data);
             await PartnerDatabase.updateBooking(json.data);
           }
         }
-      } catch (e) {}
+      } catch (e) {
+      } finally {
+        setLoadingBooking(false);
+      }
     })();
   }, [params.id]);
 
-  if (!booking) return null;
+  if (loadingBooking) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color="#3b82f6" />
+          <Text style={{ color: '#94a3b8', marginTop: 12, fontSize: 13 }}>Loading booking details...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!booking) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <AlertCircle size={40} color="#64748b" />
+          <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '700', marginTop: 12 }}>Booking Not Found</Text>
+          <TouchableOpacity
+            style={{ marginTop: 16, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, backgroundColor: '#2563eb' }}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/bookings'))}
+          >
+            <Text style={{ color: '#ffffff', fontWeight: '700' }}>Back to Bookings</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const getDialablePhone = (p?: string): string | null => {
+    if (!p || typeof p !== 'string') return null;
+    if (p.toLowerCase().includes('protected') || p.toLowerCase().includes('admin')) return null;
+    const digits = p.replace(/[^0-9]/g, '');
+    return digits.length >= 10 ? digits : null;
+  };
 
   const handleCall = () => {
-    if (booking.user?.phone) {
-      Linking.openURL(`tel:${booking.user.phone}`);
+    const phone = getDialablePhone(booking.customerPhone || booking.user?.phone);
+    if (phone) {
+      Linking.openURL(`tel:${phone}`);
     } else {
       setAlertConfig({
         visible: true,
         type: 'info',
-        title: 'Customer Contact',
-        message: 'No phone number provided by customer.',
+        title: 'Customer Contact Protected',
+        message: 'Direct customer phone numbers are protected for Admin concierge support.',
       });
     }
   };
 
   const handleWhatsApp = () => {
-    const phone = booking.user?.phone?.replace(/[^0-9]/g, '');
-    if (!phone) { setAlertConfig({ visible: true, type: 'info', title: 'WhatsApp Contact', message: 'No phone number provided by customer.' }); return; }
-    const text = `Hello ${booking.user?.name || 'Customer'}, regarding your booking for ${booking.venue?.name || 'happylokam Service'} on ${booking.date}...`;
+    const phone = getDialablePhone(booking.customerPhone || booking.user?.phone);
+    if (!phone) {
+      setAlertConfig({ visible: true, type: 'info', title: 'Customer Contact Protected', message: 'Direct customer phone numbers are protected for Admin concierge support.' });
+      return;
+    }
+    const text = `Hello ${booking.customerName || booking.user?.name || 'Customer'}, regarding your booking for ${booking.serviceName || booking.venue?.name || 'happylokam Service'} on ${booking.bookingDate || booking.date}...`;
     Linking.openURL(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`);
   };
 
@@ -123,42 +163,29 @@ export default function BookingDetailsScreen() {
     setProcessing(true);
     try {
       const session = await PartnerDatabase.getSession();
-      if (session?.token) {
-        try {
-          const res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.token}`,
-            },
-            body: JSON.stringify({ status: 'CONFIRMED' }),
-          });
-          const json = await res.json();
-          if (json.success && json.data) {
-            setBooking(json.data);
-            await PartnerDatabase.updateBooking(json.data);
-            setProcessing(false);
-            setAlertConfig({
-              visible: true,
-              type: 'success',
-              title: 'Booking Confirmed! 🎉',
-              message: `You have confirmed the booking for ${booking.user?.name || 'the customer'}. The customer has been notified.`,
-            });
-            return;
-          }
-        } catch (netErr) {}
+      if (!session?.token) {
+        throw new Error('Your session has expired. Please log in again.');
       }
-
-      // Offline / local fallback
-      const updated = { ...booking, status: 'CONFIRMED' };
-      setBooking(updated);
-      await PartnerDatabase.updateBooking(updated);
+      const res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ status: 'CONFIRMED' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Could not confirm booking on server.');
+      }
+      setBooking(json.data);
+      await PartnerDatabase.updateBooking(json.data);
       setProcessing(false);
       setAlertConfig({
         visible: true,
         type: 'success',
         title: 'Booking Confirmed! 🎉',
-        message: `You have confirmed the booking for ${booking.user?.name || 'the customer'}. The customer has been notified.`,
+        message: `You have confirmed the booking for ${booking.customerName || booking.user?.name || 'the customer'}.`,
       });
     } catch (e: any) {
       setProcessing(false);
@@ -166,7 +193,7 @@ export default function BookingDetailsScreen() {
         visible: true,
         type: 'error',
         title: 'Confirmation Failed',
-        message: e.message || 'Could not confirm booking.',
+        message: e?.message || 'Could not confirm booking. Please check your connection.',
       });
     }
   };
@@ -185,44 +212,30 @@ export default function BookingDetailsScreen() {
     setProcessing(true);
     try {
       const session = await PartnerDatabase.getSession();
-      if (session?.token) {
-        try {
-          const res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.token}`,
-            },
-            body: JSON.stringify({ status: 'CANCELLED', reason: declineReason.trim() }),
-          });
-          const json = await res.json();
-          if (json.success && json.data) {
-            setBooking(json.data);
-            await PartnerDatabase.updateBooking(json.data);
-            setProcessing(false);
-            setDeclineModalVisible(false);
-            setAlertConfig({
-              visible: true,
-              type: 'info',
-              title: 'Booking Declined',
-              message: 'The reservation has been declined and refund processed to the customer.',
-            });
-            return;
-          }
-        } catch (netErr) {}
+      if (!session?.token) {
+        throw new Error('Your session has expired. Please log in again.');
       }
-
-      // Offline fallback
-      const updated = { ...booking, status: 'CANCELLED' };
-      setBooking(updated);
-      await PartnerDatabase.updateBooking(updated);
+      const res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ status: 'CANCELLED', reason: declineReason.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Could not decline booking on server.');
+      }
+      setBooking(json.data);
+      await PartnerDatabase.updateBooking(json.data);
       setProcessing(false);
       setDeclineModalVisible(false);
       setAlertConfig({
         visible: true,
         type: 'info',
         title: 'Booking Declined',
-        message: 'The reservation has been declined and refund processed to the customer.',
+        message: 'The reservation has been declined and eligible refund initiated.',
       });
     } catch (e: any) {
       setProcessing(false);
@@ -230,7 +243,7 @@ export default function BookingDetailsScreen() {
         visible: true,
         type: 'error',
         title: 'Decline Failed',
-        message: e.message || 'Could not decline booking.',
+        message: e?.message || 'Could not decline booking.',
       });
     }
   };
@@ -250,77 +263,39 @@ export default function BookingDetailsScreen() {
     setProcessing(true);
     try {
       const session = await PartnerDatabase.getSession();
-      if (session?.token) {
-        try {
-          // Primary: Call dedicated verify-completion-otp endpoint
-          let res = await fetch(`${PARTNER_API}/bookings/verify-completion-otp`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.token}`,
-            },
-            body: JSON.stringify({ bookingId: booking.id, completionOtp: enteredOtp.trim() }),
-          });
-          let json = await res.json();
-
-          // Fallback to status update endpoint if needed
-          if (!json.success) {
-            res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
-              method: 'PUT',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${session.token}`,
-              },
-              body: JSON.stringify({ status: 'COMPLETED', otp: enteredOtp.trim(), completionOtp: enteredOtp.trim() }),
-            });
-            json = await res.json();
-          }
-
-          if (json.success && json.data) {
-            setBooking(json.data);
-            await PartnerDatabase.updateBooking(json.data);
-            setProcessing(false);
-            setOtpModalVisible(false);
-            const payoutStr = json.payoutAmount ? `₹${json.payoutAmount.toLocaleString('en-IN')}` : `₹${partnerNetEarnings.toLocaleString('en-IN')}`;
-            setAlertConfig({
-              visible: true,
-              type: 'success',
-              title: 'Celebration Completed & Payout Unlocked! 🌟',
-              message: `Booking #${booking.ticketId || booking.id} has been verified and marked COMPLETED. Payout of ${payoutStr} has been credited to your settlement wallet.`,
-            });
-            return;
-          } else {
-            setProcessing(false);
-            setAlertConfig({
-              visible: true,
-              type: 'error',
-              title: 'Verification Failed',
-              message: json.error || 'Invalid Completion OTP. Please ask customer to provide the 4-digit code shown on their booking pass.',
-            });
-            return;
-          }
-        } catch (netErr) {}
+      if (!session?.token) {
+        throw new Error('Your session has expired. Please log in again.');
       }
-
-      // Offline fallback
-      const updated = { ...booking, status: 'COMPLETED' };
-      setBooking(updated);
-      await PartnerDatabase.updateBooking(updated);
+      const res = await fetch(`${PARTNER_API}/bookings/verify-completion-otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ bookingId: booking.id, completionOtp: enteredOtp.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Invalid Completion OTP. Ask customer for the 4-digit Completion OTP on their booking pass.');
+      }
+      setBooking(json.data);
+      await PartnerDatabase.updateBooking(json.data);
       setProcessing(false);
       setOtpModalVisible(false);
+      const payoutStr = json.payoutAmount ? `₹${Number(json.payoutAmount).toLocaleString('en-IN')}` : `₹${partnerNetEarnings.toLocaleString('en-IN')}`;
       setAlertConfig({
         visible: true,
         type: 'success',
-        title: 'Service Completed! 🌟',
-        message: `Booking #${booking.ticketId || booking.id} marked as completed. The booking has been successfully finalized.`,
+        title: 'Celebration Completed & Payout Unlocked! 🌟',
+        message: `Booking #${booking.ticketId || booking.id} has been verified via OTP and marked COMPLETED. Payout of ${payoutStr} has been credited to your settlement wallet.`,
       });
     } catch (e: any) {
       setProcessing(false);
       setAlertConfig({
         visible: true,
         type: 'error',
-        title: 'Completion Failed',
-        message: e.message || 'Could not complete booking.',
+        title: 'OTP Verification Failed',
+        message: e?.message || 'Could not verify Completion OTP.',
       });
     }
   };
@@ -347,48 +322,24 @@ export default function BookingDetailsScreen() {
         ...(isOtp ? { otp: cleanCode } : { qrCode: cleanCode }),
       };
 
-      if (session?.token) {
-        try {
-          const res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.token}`,
-            },
-            body: JSON.stringify(payload),
-          });
-          const json = await res.json();
-          if (json.success && json.data) {
-            setBooking(json.data);
-            await PartnerDatabase.updateBooking(json.data);
-            setProcessing(false);
-            setCheckInModalVisible(false);
-            setCheckInCodeInput('');
-            setAlertConfig({
-              visible: true,
-              type: 'success',
-              title: 'Guest Arrival Verified! ✅',
-              message: `Customer check-in confirmed for booking #${booking.ticketId || booking.id}.`,
-            });
-            return;
-          } else {
-            throw new Error(json.error || 'Verification failed.');
-          }
-        } catch (netErr: any) {
-          if (netErr?.message && !netErr.message.includes('fetch')) {
-            throw netErr;
-          }
-        }
+      if (!session?.token) {
+        throw new Error('Your session has expired. Please log in again.');
       }
 
-      // Offline fallback
-      const updated = {
-        ...booking,
-        checkInStatus: 'CHECKED_IN',
-        checkedInAt: new Date().toISOString(),
-      };
-      setBooking(updated);
-      await PartnerDatabase.updateBooking(updated);
+      const res = await fetch(`${PARTNER_API}/bookings/${booking.id}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || 'Invalid check-in OTP or ticket code.');
+      }
+      setBooking(json.data);
+      await PartnerDatabase.updateBooking(json.data);
       setProcessing(false);
       setCheckInModalVisible(false);
       setCheckInCodeInput('');
@@ -415,7 +366,12 @@ export default function BookingDetailsScreen() {
   const isCompleted = booking.status === 'COMPLETED' || booking.status === 'SUCCESS';
   const isCancelled = booking.status === 'CANCELLED';
 
-  const partnerNetEarnings = (booking as any).partnerPayout || (booking as any).payoutAmount || Math.round((booking.totalAmount || 0) * 0.95);
+  const bAny = booking as any;
+  const grossBookingValue = Number(bAny.fullAmount || booking.totalAmount || booking.baseAmount || 0);
+  const balanceDueAtVenue = Number(bAny.balanceDue || 0);
+  const onlinePaidNow = Math.max(0, grossBookingValue - balanceDueAtVenue);
+  const happyLokamCommission = Math.round(grossBookingValue * 0.05);
+  const partnerNetEarnings = Number(bAny.netPartnerPayout || bAny.partnerPayout || bAny.payoutAmount || Math.max(0, grossBookingValue - happyLokamCommission));
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -664,29 +620,45 @@ export default function BookingDetailsScreen() {
 
         {/* Financial Breakdown */}
         <View style={styles.card}>
-          <Text style={styles.cardHeaderTitle}>Payment & Price Summary</Text>
+          <Text style={styles.cardHeaderTitle}>Booking Mode, Payment &amp; Settlement Breakdown</Text>
+          {bAny.bookingOption && (
+            <View style={styles.priceRow}>
+              <Text style={styles.priceLabel}>Reservation Type</Text>
+              <Text style={[styles.priceVal, { color: '#c084fc' }]}>
+                {bAny.bookingOption === 'FULL_VENUE'
+                  ? 'Full Venue Rental'
+                  : bAny.bookingOption === 'PER_PLATE'
+                  ? `Per-Plate Catering${bAny.hallIncluded ? ' (Hall Included)' : ''}`
+                  : String(bAny.bookingOption)}
+              </Text>
+            </View>
+          )}
           <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>Base Service Rate</Text>
-            <Text style={styles.priceVal}>₹{(booking.baseAmount || booking.totalAmount || 0).toLocaleString('en-IN')}</Text>
+            <Text style={styles.priceLabel}>Total Booking Value (Gross)</Text>
+            <Text style={styles.priceVal}>₹{grossBookingValue.toLocaleString('en-IN')}</Text>
           </View>
           <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>Platform Convenience (5%)</Text>
-            <Text style={styles.priceVal}>₹{(booking.platformFee || 0).toLocaleString('en-IN')}</Text>
+            <Text style={styles.priceLabel}>
+              {bAny.paymentMode === 'TOKEN' || balanceDueAtVenue > 0 ? '20% Date Lock Token Paid Online' : 'Paid Online (100%)'}
+            </Text>
+            <Text style={[styles.priceVal, { color: '#34d399' }]}>₹{onlinePaidNow.toLocaleString('en-IN')}</Text>
           </View>
+          {balanceDueAtVenue > 0 && (
+            <View style={styles.priceRow}>
+              <Text style={[styles.priceLabel, { color: '#fbbf24' }]}>Balance Due at Venue Arrival</Text>
+              <Text style={[styles.priceVal, { color: '#fbbf24' }]}>₹{balanceDueAtVenue.toLocaleString('en-IN')}</Text>
+            </View>
+          )}
           <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>GST / Taxes (18%)</Text>
-            <Text style={styles.priceVal}>₹{(booking.taxAmount || 0).toLocaleString('en-IN')}</Text>
-          </View>
-          <View style={[styles.priceRow, styles.totalRow]}>
-            <Text style={styles.totalLabel}>Total Booking Amount</Text>
-            <Text style={styles.totalVal}>₹{booking.totalAmount.toLocaleString('en-IN')}</Text>
+            <Text style={styles.priceLabel}>HappyLokam Partner Fee (5%)</Text>
+            <Text style={[styles.priceVal, { color: '#f87171' }]}>-₹{happyLokamCommission.toLocaleString('en-IN')}</Text>
           </View>
 
           {/* Net Partner Payout Card */}
           <View style={styles.payoutHighlightBox}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.payoutHighlightLabel}>NET PARTNER PAYOUT</Text>
-              <Text style={styles.payoutHighlightSub}>Settled directly to your verified bank account</Text>
+              <Text style={styles.payoutHighlightLabel}>NET PARTNER PAYOUT (95%)</Text>
+              <Text style={styles.payoutHighlightSub}>Unlocked upon Completion OTP verification</Text>
             </View>
             <Text style={styles.payoutHighlightVal}>₹{partnerNetEarnings.toLocaleString('en-IN')}</Text>
           </View>

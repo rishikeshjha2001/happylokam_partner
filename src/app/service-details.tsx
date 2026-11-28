@@ -11,7 +11,9 @@ import {
   BackHandler,
   Linking,
   Dimensions,
+  Image,
 } from 'react-native';
+import { resolvePhotoUri } from '../utils/photo';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import {
@@ -37,6 +39,8 @@ import {
   ShieldCheck,
   Navigation,
   Layers,
+  Camera,
+  Video,
 } from 'lucide-react-native';
 import PartnerDatabase, { PartnerServiceItem } from '../services/partnerDatabase';
 import { PARTNER_API } from '../constants/api';
@@ -240,6 +244,31 @@ export default function ServiceDetailsScreen() {
           </View>
         </View>
 
+        {/* Uploaded Photos Gallery */}
+        {Boolean(service.images && service.images.length > 0) && (
+          <View style={styles.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Camera size={16} color="#38bdf8" />
+                <Text style={styles.cardSectionTitle}>Uploaded Photos ({service.images.length})</Text>
+              </View>
+              <View style={styles.badgePill}>
+                <Text style={styles.badgePillText}>Live in Customer App</Text>
+              </View>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {service.images.map((imgUri: string, imgIdx: number) => (
+                <View key={imgIdx} style={styles.photoThumbWrapper}>
+                  <Image source={{ uri: resolvePhotoUri(imgUri) }} style={styles.photoThumb} />
+                  <View style={styles.photoIndexBadge}>
+                    <Text style={styles.photoIndexText}>#{imgIdx + 1}</Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Pricing & Capacity Grid */}
         <View style={styles.statsGrid}>
           <View style={styles.statBox}>
@@ -302,35 +331,50 @@ export default function ServiceDetailsScreen() {
 
             {Object.entries(service.celebrationPricing || {}).map(([celebKey, rates]: [string, any]) => {
               const label = CELEBRATION_NAMES[celebKey] || celebKey.replace(/_/g, ' ');
+              const isVenue = !service.category || service.category === 'VENUE';
+              const isCatering = service.category === 'CATERING';
               const hasHall = rates?.baseHallPrice !== undefined && Number(rates.baseHallPrice) > 0;
               const hasVeg = rates?.pricePerPlateVeg !== undefined && Number(rates.pricePerPlateVeg) > 0;
               const hasNonVeg = rates?.pricePerPlateNonVeg !== undefined && Number(rates.pricePerPlateNonVeg) > 0;
+              const hasPkg = (rates?.eventPackagePrice !== undefined && Number(rates.eventPackagePrice) > 0) || (rates?.packagePrice !== undefined && Number(rates.packagePrice) > 0);
+              const pkgVal = rates?.eventPackagePrice || rates?.packagePrice;
 
               return (
                 <View key={celebKey} style={styles.celebPriceRowCard}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={styles.celebTitleText}>{label}</Text>
-                    {hasHall ? (
+                    {isVenue ? (
+                      hasHall ? (
+                        <Text style={styles.celebHallText}>
+                          Hall Base: <Text style={{ color: '#ffffff', fontWeight: '800' }}>₹{Number(rates.baseHallPrice).toLocaleString('en-IN')}</Text>
+                        </Text>
+                      ) : (
+                        <Text style={styles.celebHallText}>Standard Hall Base</Text>
+                      )
+                    ) : hasPkg ? (
                       <Text style={styles.celebHallText}>
-                        Hall Base: <Text style={{ color: '#ffffff', fontWeight: '800' }}>₹{Number(rates.baseHallPrice).toLocaleString('en-IN')}</Text>
+                        Event Rate: <Text style={{ color: '#38bdf8', fontWeight: '800' }}>₹{Number(pkgVal).toLocaleString('en-IN')}</Text>
                       </Text>
                     ) : (
-                      <Text style={styles.celebHallText}>Standard Hall Base</Text>
+                      <Text style={styles.celebHallText}>Standard Service Rate</Text>
                     )}
                   </View>
                   <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                    {hasVeg && (
+                    {(isVenue || isCatering) && hasVeg && (
                       <Text style={styles.celebVegRateText}>
                         🟢 Veg: ₹{rates.pricePerPlateVeg}/plt
                       </Text>
                     )}
-                    {hasNonVeg && (
+                    {(isVenue || isCatering) && hasNonVeg && (
                       <Text style={styles.celebNonVegRateText}>
                         🔴 Non-Veg: ₹{rates.pricePerPlateNonVeg}/plt
                       </Text>
                     )}
-                    {!hasVeg && !hasNonVeg && (
-                      <Text style={{ fontSize: 11, color: '#64748b' }}>Default Package</Text>
+                    {!isVenue && !isCatering && hasPkg && (
+                      <Text style={{ fontSize: 12, color: '#38bdf8', fontWeight: '700' }}>Full Event</Text>
+                    )}
+                    {!hasVeg && !hasNonVeg && !hasPkg && (
+                      <Text style={{ fontSize: 11, color: '#64748b' }}>Standard Rate</Text>
                     )}
                   </View>
                 </View>
@@ -339,44 +383,579 @@ export default function ServiceDetailsScreen() {
           </View>
         )}
 
-        {/* Venue Amenities & Parking Specifications */}
+        {/* Dynamic Category-Specific Specifications */}
         {(() => {
           const p = service.amenitiesPolicy || {};
-          const cars = p.parkingCapacityCars !== undefined ? p.parkingCapacityCars : 100;
-          const bikes = p.parkingCapacityBikes !== undefined ? p.parkingCapacityBikes : 200;
-          const hasValet = p.valetAvailable ?? true;
-          const hasAc = p.centralAc !== false;
-          const hasDg = p.powerBackup || '100% DG Generator Backup';
-          const bridal = p.bridalRoomsCount !== undefined ? p.bridalRoomsCount : 2;
-          const guestR = p.guestRoomsCount !== undefined ? p.guestRoomsCount : 4;
-          const djCutoff = p.djCutoffTime || '10:30 PM';
-          const djPol = p.djPolicy || 'In-house DJ Permitted';
-          const catPol = p.cateringPolicy || 'In-house & Outside Catering';
-          const alcPol = p.alcoholPolicy || 'Allowed (with 1-Day Permit)';
-          const outDec = p.outsideDecoratorAllowed !== false;
-          const cctv = p.cctvSecurity !== false;
+          const cat = String(service.category || '').toUpperCase();
+
+          if (cat === 'PHOTOGRAPHY') {
+            const team = p.teamSizePhoto || '2 Photographers + 1 Cinematographer';
+            const weeks = p.deliveryWeeksPhoto || '3';
+            const album = p.deliverablesPhoto?.albumPages || 40;
+            const hasDrone = p.deliverablesPhoto?.hasDrone ?? true;
+            const hasTeaser = p.deliverablesPhoto?.has4kTeaser ?? true;
+            const hasFilm = p.deliverablesPhoto?.hasFullFilm ?? true;
+            const hasCandid = p.deliverablesPhoto?.hasCandid ?? true;
+            const hasRaw = p.deliverablesPhoto?.hasRawFiles ?? true;
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Camera size={16} color="#38bdf8" />
+                    <Text style={styles.cardSectionTitle}>Photography & Film Deliverables</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#38bdf8" />
+                    <Text style={[styles.badgePillText, { color: '#38bdf8' }]}>Package Specs</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Users size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{team}</Text>
+                      <Text style={styles.amenitySub}>Camera Crew Size</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Clock size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{weeks} Weeks</Text>
+                      <Text style={styles.amenitySub}>Master Delivery</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Sparkles size={16} color="#fbbf24" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{album} Sheets</Text>
+                      <Text style={styles.amenitySub}>Hardcover Album</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasDrone ? 'rgba(52, 211, 153, 0.15)' : '#1e293b' }]}>
+                      <CheckCircle2 size={16} color={hasDrone ? '#34d399' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasDrone ? 'Included' : 'Optional'}</Text>
+                      <Text style={styles.amenitySub}>4K Drone Aerial</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasTeaser ? 'rgba(52, 211, 153, 0.15)' : '#1e293b' }]}>
+                      <Video size={16} color={hasTeaser ? '#38bdf8' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasTeaser ? 'Included' : 'Not Included'}</Text>
+                      <Text style={styles.amenitySub}>4K Cinematic Teaser</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasFilm ? 'rgba(52, 211, 153, 0.15)' : '#1e293b' }]}>
+                      <CheckCircle2 size={16} color={hasFilm ? '#34d399' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasFilm ? 'Full Movie' : 'Highlights'}</Text>
+                      <Text style={styles.amenitySub}>Full Length Film</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasCandid ? 'rgba(52, 211, 153, 0.15)' : '#1e293b' }]}>
+                      <CheckCircle2 size={16} color={hasCandid ? '#34d399' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasCandid ? 'Included' : 'Traditional'}</Text>
+                      <Text style={styles.amenitySub}>Candid Photography</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasRaw ? 'rgba(52, 211, 153, 0.15)' : '#1e293b' }]}>
+                      <CheckCircle2 size={16} color={hasRaw ? '#34d399' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasRaw ? 'All Raw Data' : 'Edited Only'}</Text>
+                      <Text style={styles.amenitySub}>Raw Files On Drive</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (cat === 'DJ' || cat === 'DJ_MUSIC') {
+            const tier = p.soundSetupTier || 'Grand Banquet Setup (Dual Tops + Dual Subs)';
+            const hours = p.eventHoursDJ || 4;
+            const pyro = p.specialFxRates?.coldPyroPrice;
+            const fog = p.specialFxRates?.dryIcePrice;
+            const led = p.specialFxRates?.ledFloorPrice;
+            const dhol = p.specialFxRates?.dholTeamPrice;
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Music size={16} color="#38bdf8" />
+                    <Text style={styles.cardSectionTitle}>DJ Sound & Special FX Setup</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#38bdf8" />
+                    <Text style={[styles.badgePillText, { color: '#38bdf8' }]}>Audio Rig</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Music size={16} color="#f472b6" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{tier}</Text>
+                      <Text style={styles.amenitySub}>Sound Setup Tier</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Clock size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hours} Hours</Text>
+                      <Text style={styles.amenitySub}>Included Live Set</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Sparkles size={16} color="#fbbf24" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{pyro ? `₹${Number(pyro).toLocaleString('en-IN')}` : 'Included'}</Text>
+                      <Text style={styles.amenitySub}>Cold Pyro Guns (4x)</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Wind size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{fog ? `₹${Number(fog).toLocaleString('en-IN')}` : 'Included'}</Text>
+                      <Text style={styles.amenitySub}>Dry Ice Low Fog</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Layers size={16} color="#a78bfa" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{led ? `₹${Number(led).toLocaleString('en-IN')}` : 'Available'}</Text>
+                      <Text style={styles.amenitySub}>LED Infinity Dance Floor</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Users size={16} color="#f43f5e" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{dhol ? `₹${Number(dhol).toLocaleString('en-IN')}` : 'Available'}</Text>
+                      <Text style={styles.amenitySub}>Punjabi Dhol Duo</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (cat === 'CATERING') {
+            const cuisines = (p.cuisines && p.cuisines.length > 0) ? p.cuisines.join(', ') : 'North Indian, Mughlai, Chinese';
+            const minGuests = p.minDiningGuests || service.minGuests || 50;
+            const setups = (p.setupTypes && p.setupTypes.length > 0) ? p.setupTypes.join(' • ') : 'Royal Buffet • Live Counters';
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Utensils size={16} color="#f59e0b" />
+                    <Text style={styles.cardSectionTitle}>Catering & Food Service Inclusions</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(245, 158, 11, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#f59e0b" />
+                    <Text style={[styles.badgePillText, { color: '#f59e0b' }]}>F&B Setup</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Users size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{minGuests} Guests</Text>
+                      <Text style={styles.amenitySub}>Min Order Quantity</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Utensils size={16} color="#34d399" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{cuisines}</Text>
+                      <Text style={styles.amenitySub}>Cuisines Offered</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <CheckCircle2 size={16} color="#34d399" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{setups}</Text>
+                      <Text style={styles.amenitySub}>Dining & Buffet Setup</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (cat === 'DECORATION') {
+            const floral = p.floralType || 'Fresh Exotic Flowers';
+            const stage = p.stageDimensions || '24 ft × 12 ft Stage Backdrop';
+            const neon = p.hasCustomNeonSign ? 'Personalized Neon Included' : 'Standard Lighting';
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={16} color="#f43f5e" />
+                    <Text style={styles.cardSectionTitle}>Stage & Floral Decoration Inclusions</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(244, 63, 94, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#f43f5e" />
+                    <Text style={[styles.badgePillText, { color: '#f43f5e' }]}>Theme Decor</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Sparkles size={16} color="#f43f5e" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{floral}</Text>
+                      <Text style={styles.amenitySub}>Floral Arrangement</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Layers size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{stage}</Text>
+                      <Text style={styles.amenitySub}>Stage Backdrop Size</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Zap size={16} color="#fbbf24" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{neon}</Text>
+                      <Text style={styles.amenitySub}>Custom Neon Sign</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (cat === 'MAKEUP') {
+            const tech = p.makeupTechnique || 'HD & Airbrush Bridal';
+            const doorstep = p.isDoorstepAvailable ? 'Available at Venue/Home' : 'Studio Only';
+            const fam = p.familyMakeupRatePerPerson || 2500;
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={16} color="#ec4899" />
+                    <Text style={styles.cardSectionTitle}>Bridal Styling & Makeup Inclusions</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(236, 72, 153, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#ec4899" />
+                    <Text style={[styles.badgePillText, { color: '#ec4899' }]}>Beauty Specs</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Sparkles size={16} color="#ec4899" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{tech}</Text>
+                      <Text style={styles.amenitySub}>Makeup Technique</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Car size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{doorstep}</Text>
+                      <Text style={styles.amenitySub}>Doorstep Service</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Users size={16} color="#34d399" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>₹{Number(fam).toLocaleString('en-IN')}/person</Text>
+                      <Text style={styles.amenitySub}>Family Member Makeup</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (cat === 'PRIEST_PANDIT') {
+            const ceremonies = Array.isArray(p.supportedCeremonies) ? p.supportedCeremonies.join(', ') : (p.supportedCeremonies || 'Vivah Sanskar, Satyanarayan Katha');
+            const hawan = p.hawanSamagriIncluded ? 'Included in Dakshina' : (p.hawanSamagriPrice ? `₹${p.hawanSamagriPrice} Extra` : 'Client To Arrange');
+            const langs = Array.isArray(p.languagesTradition) ? p.languagesTradition.join(', ') : (p.languagesTradition || 'Vedic Hindi & Sanskrit');
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={16} color="#f97316" />
+                    <Text style={styles.cardSectionTitle}>Vedic Puja & Ritual Inclusions</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(249, 115, 22, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#f97316" />
+                    <Text style={[styles.badgePillText, { color: '#f97316' }]}>Vedic Specs</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Sparkles size={16} color="#f97316" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{ceremonies}</Text>
+                      <Text style={styles.amenitySub}>Supported Ceremonies</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <CheckCircle2 size={16} color="#34d399" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{hawan}</Text>
+                      <Text style={styles.amenitySub}>Hawan Samagri Kit</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Users size={16} color="#38bdf8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{langs}</Text>
+                      <Text style={styles.amenitySub}>Languages & Tradition</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (cat === 'RESTAURANT' || cat === 'RESTRO') {
+            const seats = p.restroSeatingCapacity || 80;
+            const minBill = p.restroMinBill || 500;
+            const hasCabin = p.restroHasPrivateCabin ?? false;
+            const cabinCap = p.restroPrivateCabinCapacity || 25;
+            const hasAc = p.restroHasAcDining ?? true;
+            const hasRoof = p.restroHasRooftop ?? false;
+            const hasBar = p.restroHasBarMocktail ?? false;
+            const hasDj = p.restroHasDjSound ?? false;
+            const cuisines = Array.isArray(p.restroCuisines) && p.restroCuisines.length > 0
+              ? p.restroCuisines.join(', ')
+              : 'Multi-Cuisine Dining';
+
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Utensils size={16} color="#fb923c" />
+                    <Text style={styles.cardSectionTitle}>Restaurant & Dining Specifications</Text>
+                  </View>
+                  <View style={[styles.badgePill, { backgroundColor: 'rgba(251, 146, 60, 0.12)' }]}>
+                    <ShieldCheck size={11} color="#fb923c" />
+                    <Text style={[styles.badgePillText, { color: '#fb923c' }]}>Restro Specs</Text>
+                  </View>
+                </View>
+
+                <View style={styles.amenitiesGrid}>
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Users size={16} color="#fb923c" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{seats} Seats</Text>
+                      <Text style={styles.amenitySub}>Dine-in Capacity</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <DollarSign size={16} color="#34d399" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>₹{Number(minBill).toLocaleString('en-IN')}</Text>
+                      <Text style={styles.amenitySub}>Min Spend / Person</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasCabin ? 'rgba(52, 211, 153, 0.15)' : '#1e293b' }]}>
+                      <CheckCircle2 size={16} color={hasCabin ? '#34d399' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasCabin ? `Yes (${cabinCap} Pax)` : 'Not Available'}</Text>
+                      <Text style={styles.amenitySub}>Private Party Cabin</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasAc ? 'rgba(56, 189, 248, 0.15)' : '#1e293b' }]}>
+                      <Wind size={16} color={hasAc ? '#38bdf8' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasAc ? 'Central AC' : 'Standard'}</Text>
+                      <Text style={styles.amenitySub}>Air Conditioned</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasRoof ? 'rgba(251, 191, 36, 0.15)' : '#1e293b' }]}>
+                      <Sparkles size={16} color={hasRoof ? '#fbbf24' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasRoof ? 'Rooftop Lounge' : 'Indoor Dining'}</Text>
+                      <Text style={styles.amenitySub}>Rooftop & Ambience</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasBar ? 'rgba(168, 85, 247, 0.15)' : '#1e293b' }]}>
+                      <CheckCircle2 size={16} color={hasBar ? '#a855f7' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasBar ? 'Bar / Mocktails' : 'Non-Alcoholic'}</Text>
+                      <Text style={styles.amenitySub}>Beverage Counter</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: hasDj ? 'rgba(244, 63, 94, 0.15)' : '#1e293b' }]}>
+                      <Music size={16} color={hasDj ? '#f43f5e' : '#64748b'} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal}>{hasDj ? 'DJ & Party Lights' : 'Background Music'}</Text>
+                      <Text style={styles.amenitySub}>Sound System</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.amenityCard}>
+                    <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
+                      <Utensils size={16} color="#fb923c" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.amenityVal} numberOfLines={1}>{cuisines}</Text>
+                      <Text style={styles.amenitySub}>Cuisines Served</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          // DEFAULT / VENUE:
+          const cars = p.parkingCapacityCars !== undefined && p.parkingCapacityCars !== null ? `${p.parkingCapacityCars} Cars` : 'Not specified';
+          const bikes = p.parkingCapacityBikes !== undefined && p.parkingCapacityBikes !== null ? `${p.parkingCapacityBikes} Bikes` : 'Not specified';
+          const hasValet = p.valetAvailable ?? false;
+          const hasAc = p.centralAc ?? false;
+          const hasDg = p.powerBackup || 'Not specified';
+          const bridal = p.bridalRoomsCount !== undefined && p.bridalRoomsCount !== null ? `${p.bridalRoomsCount} Rooms` : 'Not specified';
+          const guestR = p.guestRoomsCount !== undefined && p.guestRoomsCount !== null ? `${p.guestRoomsCount} Rooms` : 'Not specified';
+          const djCutoff = p.djCutoffTime || 'Not specified';
+          const djPol = p.djPolicy || 'Standard Venue Policy';
+          const catPol = p.cateringPolicy || 'Standard Venue Policy';
+          const alcPol = p.alcoholPolicy || 'As per local permit rules';
+          const outDec = p.outsideDecoratorAllowed ?? false;
+          const cctv = p.cctvSecurity ?? false;
+          const bookingMode = String((service as any).venueBookingMode || p.venueBookingMode || '').toUpperCase();
+          const hallIncluded = p.hallIncludedWithPlates === true;
 
           return (
             <View style={styles.card}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Car size={16} color="#38bdf8" />
-                  <Text style={styles.cardSectionTitle}>Venue Amenities & Parking</Text>
+                  <Text style={styles.cardSectionTitle}>Venue Amenities &amp; Booking Mode</Text>
                 </View>
                 <View style={[styles.badgePill, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
                   <ShieldCheck size={11} color="#38bdf8" />
-                  <Text style={[styles.badgePillText, { color: '#38bdf8' }]}>Partner Specs</Text>
+                  <Text style={[styles.badgePillText, { color: '#38bdf8' }]}>
+                    {bookingMode === 'FULL_VENUE' ? 'Full Venue Only' : bookingMode === 'PER_PLATE' ? 'Per-Plate Only' : bookingMode === 'BOTH' ? 'Both Modes' : 'Partner Specs'}
+                  </Text>
                 </View>
               </View>
 
-              {/* 2-column Grid */}
+              {bookingMode && (
+                <View style={{ backgroundColor: '#090d16', padding: 10, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#1e293b' }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#e2e8f0' }}>
+                    {bookingMode === 'FULL_VENUE'
+                      ? `🏛️ Full Venue Space Rental • Base Hall ₹${Number(service.baseHallPrice || service.pricing || 0).toLocaleString('en-IN')}`
+                      : bookingMode === 'PER_PLATE'
+                      ? `🍽️ Per-Plate Catering • ${hallIncluded ? 'Hall Complimentary with Plates' : `+ ₹${Number(service.baseHallPrice || 0).toLocaleString('en-IN')} Hall Rental`}`
+                      : `⚡ Flexible Mode: Per-Plate (₹${Number(service.pricePerPlateVeg || 0).toLocaleString('en-IN')}/plate) or Full Venue (₹${Number(service.baseHallPrice || 0).toLocaleString('en-IN')})`}
+                  </Text>
+                </View>
+              )}
+
               <View style={styles.amenitiesGrid}>
                 <View style={styles.amenityCard}>
                   <View style={[styles.amenityIconCircle, { backgroundColor: '#1e293b' }]}>
                     <Car size={16} color="#60a5fa" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.amenityVal}>{cars}+ Cars</Text>
+                    <Text style={styles.amenityVal}>{cars}</Text>
                     <Text style={styles.amenitySub}>Car Parking</Text>
                   </View>
                 </View>
@@ -386,7 +965,7 @@ export default function ServiceDetailsScreen() {
                     <Car size={16} color="#38bdf8" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.amenityVal}>{bikes}+ Bikes</Text>
+                    <Text style={styles.amenityVal}>{bikes}</Text>
                     <Text style={styles.amenitySub}>2-Wheeler Parking</Text>
                   </View>
                 </View>
@@ -416,7 +995,7 @@ export default function ServiceDetailsScreen() {
                     <Zap size={16} color="#fbbf24" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.amenityVal}>{hasDg.includes('100%') ? '100% DG' : 'Backup'}</Text>
+                    <Text style={styles.amenityVal}>{hasDg}</Text>
                     <Text style={styles.amenitySub}>Power DG Backup</Text>
                   </View>
                 </View>
@@ -426,7 +1005,7 @@ export default function ServiceDetailsScreen() {
                     <Bed size={16} color="#f43f5e" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.amenityVal}>{bridal} Rooms</Text>
+                    <Text style={styles.amenityVal}>{bridal}</Text>
                     <Text style={styles.amenitySub}>Bridal / Green AC</Text>
                   </View>
                 </View>
@@ -436,7 +1015,7 @@ export default function ServiceDetailsScreen() {
                     <Bed size={16} color="#a78bfa" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.amenityVal}>{guestR} Rooms</Text>
+                    <Text style={styles.amenityVal}>{guestR}</Text>
                     <Text style={styles.amenitySub}>Guest Stay Rooms</Text>
                   </View>
                 </View>
@@ -520,17 +1099,19 @@ export default function ServiceDetailsScreen() {
         )}
 
         {/* Amenities List */}
-        <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>Included Features & Amenities</Text>
-          <View style={styles.featureGrid}>
-            {service.features.map((feat, idx) => (
-              <View key={idx} style={styles.featureBadge}>
-                <CheckCircle2 size={12} color="#60a5fa" />
-                <Text style={styles.featureBadgeText}>{feat}</Text>
-              </View>
-            ))}
+        {Array.isArray(service.features) && service.features.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.cardSectionTitle}>Included Features & Amenities</Text>
+            <View style={styles.featureGrid}>
+              {(service.features || []).map((feat, idx) => (
+                <View key={idx} style={styles.featureBadge}>
+                  <CheckCircle2 size={12} color="#60a5fa" />
+                  <Text style={styles.featureBadgeText}>{feat}</Text>
+                </View>
+              ))}
+            </View>
           </View>
-        </View>
+        )}
 
         {/* Address & Google Maps Direction */}
         <View style={styles.card}>
@@ -855,5 +1436,35 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#ffffff',
+  },
+  photoThumbWrapper: {
+    width: 140,
+    height: 95,
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: '#1e293b',
+    position: 'relative',
+    backgroundColor: '#0f172a',
+  },
+  photoThumb: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  photoIndexBadge: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  photoIndexText: {
+    color: '#ffffff',
+    fontSize: 9,
+    fontWeight: '800',
   },
 });

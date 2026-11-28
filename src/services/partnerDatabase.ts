@@ -44,6 +44,11 @@ export interface PartnerAddOnService {
 
 export interface VenueAmenitiesPolicy {
   categoryType?: string;
+  subCategory?: string;
+  tags?: string[];
+  features?: string[];
+  venueBookingMode?: 'PER_PLATE' | 'FULL_VENUE' | 'BOTH';
+  hallIncludedWithPlates?: boolean;
   parkingType?: string; // 'Valet & Dedicated Parking' | 'Dedicated Parking Lot' | 'Street Parking' | 'No Parking'
   parkingCapacityCars?: number;
   parkingCapacityBikes?: number;
@@ -98,6 +103,17 @@ export interface VenueAmenitiesPolicy {
   hawanSamagriIncluded?: boolean;
   hawanSamagriPrice?: number;
   languagesTradition?: string;
+  // Restro & Dining specifications
+  restroSeatingCapacity?: number;
+  restroMinBill?: number;
+  restroHasPrivateCabin?: boolean;
+  restroPrivateCabinCapacity?: number;
+  restroHasAcDining?: boolean;
+  restroHasRooftop?: boolean;
+  restroHasOutdoorSeating?: boolean;
+  restroHasBarMocktail?: boolean;
+  restroHasDjSound?: boolean;
+  restroCuisines?: string[];
 }
 
 export interface CelebrationPriceOverride {
@@ -137,6 +153,7 @@ export interface PartnerServiceItem {
   images: string[];
   documents: string[];
   features: string[];
+  tags?: string[];
   location: string;
   mapUrl?: string;
   latitude?: number;

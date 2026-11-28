@@ -46,8 +46,16 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
   PENDING: { label: 'Pending Approval', color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.12)', icon: Clock },
   UNDER_REVIEW: { label: 'Under Review', color: '#60a5fa', bg: 'rgba(96, 165, 250, 0.12)', icon: AlertCircle },
   VERIFIED: { label: 'Verified Partner', color: '#34d399', bg: 'rgba(52, 211, 153, 0.12)', icon: ShieldCheck },
+  APPROVED: { label: 'Verified Partner', color: '#34d399', bg: 'rgba(52, 211, 153, 0.12)', icon: ShieldCheck },
   SUSPENDED: { label: 'Suspended', color: '#f87171', bg: 'rgba(248, 113, 113, 0.12)', icon: AlertCircle },
   REJECTED: { label: 'Rejected', color: '#f87171', bg: 'rgba(248, 113, 113, 0.12)', icon: AlertCircle },
+};
+
+const isDialablePhone = (p?: string): string | null => {
+  if (!p || typeof p !== 'string') return null;
+  if (p.toLowerCase().includes('protected') || p.toLowerCase().includes('admin')) return null;
+  const digits = p.replace(/[^0-9]/g, '');
+  return digits.length >= 10 ? digits : null;
 };
 
 export default function DashboardScreen() {
@@ -319,30 +327,33 @@ export default function DashboardScreen() {
 
               {/* Quick Contact & Details CTA */}
               <View style={styles.upcomingActionRow}>
-                <TouchableOpacity
-                  style={styles.upcomingCallBtn}
-                  onPress={() => {
-                    const phone = upcomingBooking.customerPhone || upcomingBooking.user?.phone;
-                    if (phone) Linking.openURL(`tel:${phone}`);
-                  }}
-                >
-                  <Phone size={13} color="#ffffff" />
-                  <Text style={styles.upcomingCallBtnText}>Call Customer</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.upcomingWaBtn}
-                  onPress={() => {
-                    const rawPhone = upcomingBooking.customerPhone || upcomingBooking.user?.phone;
-                    const phone = rawPhone?.replace(/[^0-9]/g, '');
-                    if (phone) {
-                      const msg = encodeURIComponent(`Hello ${upcomingBooking.customerName || upcomingBooking.user?.name || 'Customer'}, regarding your upcoming event for ${upcomingBooking.serviceName || 'happylokam Service'} on ${upcomingBooking.bookingDate || upcomingBooking.date}...`);
-                      Linking.openURL(`https://wa.me/${phone}?text=${msg}`);
-                    }
-                  }}
-                >
-                  <MessageSquare size={13} color="#22c55e" />
-                  <Text style={styles.upcomingWaBtnText}>WhatsApp</Text>
-                </TouchableOpacity>
+                {isDialablePhone(upcomingBooking.customerPhone || upcomingBooking.user?.phone) && (
+                  <>
+                    <TouchableOpacity
+                      style={styles.upcomingCallBtn}
+                      onPress={() => {
+                        const phone = isDialablePhone(upcomingBooking.customerPhone || upcomingBooking.user?.phone);
+                        if (phone) Linking.openURL(`tel:${phone}`);
+                      }}
+                    >
+                      <Phone size={13} color="#ffffff" />
+                      <Text style={styles.upcomingCallBtnText}>Call Customer</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.upcomingWaBtn}
+                      onPress={() => {
+                        const phone = isDialablePhone(upcomingBooking.customerPhone || upcomingBooking.user?.phone);
+                        if (phone) {
+                          const msg = encodeURIComponent(`Hello ${upcomingBooking.customerName || upcomingBooking.user?.name || 'Customer'}, regarding your upcoming event for ${upcomingBooking.serviceName || 'happylokam Service'} on ${upcomingBooking.bookingDate || upcomingBooking.date}...`);
+                          Linking.openURL(`https://wa.me/${phone}?text=${msg}`);
+                        }
+                      }}
+                    >
+                      <MessageSquare size={13} color="#22c55e" />
+                      <Text style={styles.upcomingWaBtnText}>WhatsApp</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
                 <TouchableOpacity
                   style={styles.upcomingDetailBtn}
                   onPress={() => router.push({ pathname: '/booking-details', params: { id: upcomingBooking.id } })}
@@ -420,6 +431,17 @@ export default function DashboardScreen() {
               <Briefcase size={20} color="#c084fc" />
             </View>
             <Text style={styles.actionText}>My Services</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionCard}
+            activeOpacity={0.85}
+            onPress={() => router.push('/payouts')}
+          >
+            <View style={[styles.actionIcon, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
+              <IndianRupee size={20} color="#34d399" />
+            </View>
+            <Text style={styles.actionText}>Payouts &amp; Wallet</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

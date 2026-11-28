@@ -74,12 +74,13 @@ export default function KycScreen() {
   }, []);
 
   const handleSaveKyc = async () => {
-    if (!bankAccount.trim() || !bankIfsc.trim()) {
+    const cleanAccount = bankAccount.trim();
+    if (!cleanAccount || !bankIfsc.trim() || cleanAccount.includes('*') || cleanAccount.includes('•')) {
       setAlertConfig({
         visible: true,
         type: 'warning',
-        title: 'Missing Fields',
-        message: 'Please provide at least your Bank Account Number and IFSC Code for payouts.',
+        title: 'Valid Bank Details Required',
+        message: 'Please enter your full unmasked Bank Account Number and IFSC Code for payouts.',
       });
       return;
     }
@@ -88,28 +89,37 @@ export default function KycScreen() {
     try {
       const session = await PartnerDatabase.getSession();
       const token = session?.token;
-
-      if (session) {
-        session.gstNumber = gstNumber.trim();
-        session.panNumber = panNumber.trim();
-        session.bankAccount = bankAccount.trim();
-        session.bankIfsc = bankIfsc.trim();
-        await PartnerDatabase.saveSession(session);
+      if (!token) {
+        throw new Error('Your session has expired. Please log in again.');
       }
 
-      if (token) {
-        await fetch(`${PARTNER_API}/update-profile`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            gstNumber: gstNumber.trim(),
-            panNumber: panNumber.trim(),
-            bankAccount: bankAccount.trim(),
-            bankIfsc: bankIfsc.trim(),
-          }),
+      const res = await fetch(`${PARTNER_API}/update-profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          gstNumber: gstNumber.trim(),
+          panNumber: panNumber.trim().toUpperCase(),
+          bankAccount: cleanAccount,
+          bankIfsc: bankIfsc.trim().toUpperCase(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Could not update KYC details on server.');
+      }
+
+      if (session) {
+        await PartnerDatabase.saveSession({
+          ...session,
+          ...(json.data || {}),
+          gstNumber: gstNumber.trim(),
+          panNumber: panNumber.trim().toUpperCase(),
+          bankAccount: cleanAccount,
+          bankIfsc: bankIfsc.trim().toUpperCase(),
+          token: session.token,
         });
       }
 
@@ -117,15 +127,14 @@ export default function KycScreen() {
         visible: true,
         type: 'success',
         title: 'KYC Details Updated! 🛡️',
-        message: 'Your Business & Bank verification details have been securely saved and submitted to happylokam Support.',
+        message: 'Your Business & Bank verification details have been saved and submitted for review.',
       });
-    } catch (e) {
-      console.warn('KYC update error:', e);
+    } catch (e: any) {
       setAlertConfig({
         visible: true,
-        type: 'success',
-        title: 'KYC Details Updated! 🛡️',
-        message: 'Your Business & Bank verification details have been securely saved and submitted to happylokam Support.',
+        type: 'error',
+        title: 'KYC Update Failed',
+        message: e?.message || 'Unable to save bank KYC details right now. Please retry.',
       });
     } finally {
       setSaving(false);

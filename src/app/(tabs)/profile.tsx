@@ -32,7 +32,9 @@ import {
   Package,
   CalendarCheck,
 } from 'lucide-react-native';
+import Constants from 'expo-constants';
 import { PARTNER_API } from '../../constants/api';
+import { checkOTAUpdates, applyOTAUpdate } from '../../services/otaService';
 import PartnerDatabase, { PartnerSession } from '../../services/partnerDatabase';
 import ExitConfirmModal from '../../components/ExitConfirmModal';
 import CustomAlert, { CustomAlertOptions } from '../../components/CustomAlert';
@@ -77,8 +79,9 @@ export default function ProfileScreen() {
           if (rawProf.startsWith('{')) {
             const jsonProf = JSON.parse(rawProf);
             if (jsonProf.success && jsonProf.data) {
-              setProfile(jsonProf.data);
-              await PartnerDatabase.saveSession(jsonProf.data);
+              const mergedProfile = { ...session, ...jsonProf.data, token: session.token };
+              setProfile(mergedProfile);
+              await PartnerDatabase.saveSession(mergedProfile);
             }
           }
         } catch (netErr) {
@@ -102,19 +105,38 @@ export default function ProfileScreen() {
     fetchProfile();
   };
 
+  const appVersion = Constants.expoConfig?.version || '1.0.54';
+
   const handleCheckOtaUpdate = async () => {
     try {
       setCheckingOta(true);
-      setTimeout(() => {
-        setCheckingOta(false);
+      const check = await checkOTAUpdates(true);
+      setCheckingOta(false);
+      if (check.isAvailable) {
         setAlertConfig({
           type: 'success',
-          title: 'Latest Version Installed',
-          message: 'happylokam Partner App is synchronized with the latest official cloud release.',
+          title: 'Live Update Available',
+          message: 'A new partner app release is available. Install and reload now?',
+          confirmText: 'Update & Reload',
+          cancelText: 'Later',
+          onConfirm: async () => {
+            await applyOTAUpdate(true);
+          },
         });
-      }, 700);
+      } else {
+        setAlertConfig({
+          type: 'success',
+          title: 'Up to Date',
+          message: check.message || `happylokam Partner App v${appVersion} is synchronized with the latest release.`,
+        });
+      }
     } catch (e: any) {
       setCheckingOta(false);
+      setAlertConfig({
+        type: 'info',
+        title: 'Update Check',
+        message: e?.message || 'Unable to reach update server right now.',
+      });
     }
   };
 
@@ -339,6 +361,21 @@ export default function ProfileScreen() {
 
               <TouchableOpacity
                 style={styles.menuItem}
+                onPress={() => router.push('/payouts')}
+                activeOpacity={0.7}
+              >
+                <View style={styles.menuItemLeft}>
+                  <CreditCard size={18} color="#34d399" />
+                  <View>
+                    <Text style={styles.menuItemText}>Wallet, Payouts & Hosting Plan</Text>
+                    <Text style={styles.menuItemSub}>View settlement ledger & ₹99/mo hosting plan</Text>
+                  </View>
+                </View>
+                <ChevronRight size={18} color="#64748b" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.menuItem}
                 onPress={() => router.push('/settings')}
                 activeOpacity={0.7}
               >
@@ -362,7 +399,7 @@ export default function ProfileScreen() {
                   <RefreshCw size={18} color="#34d399" />
                   <View>
                     <Text style={styles.menuItemText}>App Version & Updates</Text>
-                    <Text style={styles.menuItemSub}>Version 1.0.25 • Check for cloud updates</Text>
+                    <Text style={styles.menuItemSub}>Version {appVersion} • Check for cloud updates</Text>
                   </View>
                 </View>
                 {checkingOta ? (
